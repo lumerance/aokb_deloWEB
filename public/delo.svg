@@ -1,12 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="top" x1=".05" y1=".9" x2=".92" y2=".23">
-      <stop stop-color="#342e78"/><stop offset=".26" stop-color="#783655"/><stop offset=".58" stop-color="#d95529"/><stop offset="1" stop-color="#ffac00"/>
-    </linearGradient>
-    <linearGradient id="bottom" x1=".2" y1=".8" x2="1" y2=".25">
-      <stop stop-color="#302b70"/><stop offset=".4" stop-color="#6e305c"/><stop offset=".85" stop-color="#de4121"/><stop offset="1" stop-color="#ff9012"/>
-    </linearGradient>
-  </defs>
-  <path fill="url(#top)" fill-rule="evenodd" d="M37 3C25-2 2 12 1 29c-2 24 31 25 48 9C64 24 59 2 38 3c15 5 10 20-3 29C18 43 2 36 7 22 11 11 26 3 32 6 20 7 9 18 10 30 12 20 26 9 32 9c6 0-3 12-7 16C39 17 44 6 37 3Z"/>
-  <path fill="url(#bottom)" d="M6 46C26 60 59 48 63 26 66 64 22 76 6 46Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -9 120 120">
+  <g id="hospital" transform="translate(1 1)">
+    <path fill="#435562" d="M68.6 12A46.4 46.4 0 0 0 46.4 7C20.8 7 0 27.8 0 53.5S20.8 100 46.4 100c10.4 0 20-3.5 27.5-9.6 4.9 5.3 11 8.6 18.8 9.2V70L69.5 56.8C67.2 69 57.8 77.3 46.4 77.3c-13 0-23.6-10.9-23.6-24.1S33.4 28.5 46.4 28.5h22.2Z"/>
+    <path fill="#ff7600" d="M68.5 0c13.5 0 24.3 11.1 24.3 24.7v3.7H118c0 11.8-11.2 21.5-25.2 21.5v26.9c-13.6 0-24.3-10.9-24.3-24.6v-2.3c-12.8 0-23.2-9.5-23.2-21.5h23.2Z"/>
+  </g>
 </svg>

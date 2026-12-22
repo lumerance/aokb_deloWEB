@@ -48,7 +48,7 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
 
 <template>
   <div v-if="signedOut" class="session panel">
-    <h2>ДЕЛО-WEB</h2>
+    <h2>ДелоАОКБ</h2>
     <p>Работа завершена</p>
     <button class="action" @click="signedOut = false">Вернуться на главную страницу</button>
   </div>

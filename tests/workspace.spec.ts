@@ -6,6 +6,9 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('рабочее место сохраняет геометрию трех колонок', async ({ page }) => {
+  await expect(page).toHaveTitle('ДелоАОКБ')
+  const logo = page.getByRole('img', { name: 'ДелоАОКБ' })
+  await expect.poll(() => logo.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
   for (const [width, height] of [[900, 436], [1280, 720], [1366, 768], [1920, 1080]]) {
     await page.setViewportSize({ width, height })
     const positions = await page.locator('section').evaluateAll(elements =>
@@ -32,13 +35,13 @@ test('счетчики соответствуют спискам и меняют
     await page.locator('section a[href="' + href + '"]').click()
     await expect(page.locator('table')).toBeVisible()
     await expect(page.locator('tbody tr')).toHaveCount(count)
-    await page.getByLabel('ДЕЛО-WEB — главная страница').click()
+    await page.getByLabel('ДелоАОКБ — главная страница').click()
   }
   await page.locator('a[href="#/list/inbox/1"]').click()
   await page.getByLabel('Отметить В-58').check()
   await page.getByText('Отметить ознакомление').click()
   await expect(page.locator('tbody tr')).toHaveCount(3)
-  await page.getByLabel('ДЕЛО-WEB — главная страница').click()
+  await page.getByLabel('ДелоАОКБ — главная страница').click()
   await expect(page.locator('a[href="#/list/inbox/1"] span')).toHaveText('3')
 })
 
@@ -71,7 +74,7 @@ test('расширенный поиск, личная папка и настро
   await page.getByText('Добавить в личную папку').click()
   await page.getByText('Личные папки').click()
   await expect(page.locator('tbody')).toContainText('В-58')
-  await page.getByLabel('ДЕЛО-WEB — главная страница').click()
+  await page.getByLabel('ДелоАОКБ — главная страница').click()
   await page.getByLabel('Настройки').click()
   await page.getByLabel('На визирование').uncheck()
   await page.getByText('Сохранить').click()

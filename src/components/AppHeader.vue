@@ -17,9 +17,11 @@ function search() {
 
 <template>
   <header>
-    <a class="brand" href="#/" aria-label="ДЕЛО-WEB — главная страница">
-      <img src="/delo.svg" alt="" />
-      <span class="brand-name">ДЕЛО-<span>WEB</span><small>главная страница</small></span>
+    <a class="brand" href="#/" aria-label="ДелоАОКБ — главная страница">
+      <span>
+        <img src="/delo-aokb.svg" alt="ДелоАОКБ" width="506" height="102" />
+        <small>главная страница</small>
+      </span>
     </a>
     <div class="account">
       <span>Центральная картотека / Захаров П.Ф.</span>
@@ -62,14 +64,12 @@ header {
   grid-row: span 2;
   align-items: center;
   justify-content: center;
-  gap: .9rem;
   background: #f3efe3;
   border-right: 1px solid #e2ddce;
 }
-.brand img { width: 3.35rem; height: 3.35rem }
-.brand-name { font: italic 1.65rem/1 Arial, sans-serif; letter-spacing: -.05rem; color: #435898; transform: scaleX(.94); transform-origin: left center; margin-right: -.52rem }
-.brand-name span { color: #de771a }
-small { display: block; font: normal .8rem/1.1 Arial, sans-serif; text-align: right; letter-spacing: normal; color: #393939; padding-right: .25rem }
+.brand span { width: min(87%, 14.8rem); padding-bottom: .35rem }
+.brand img { display: block; width: 100%; height: auto }
+.brand small { display: block; margin-top: -.58rem; text-align: right; font-size: .8rem; color: #435562 }
 .account, .menu, nav, form { display: flex; align-items: center }
 .account { background: var(--sand); padding: 0 .45rem 0 .65rem; gap: 1.35rem }
 .user { margin-left: auto }
