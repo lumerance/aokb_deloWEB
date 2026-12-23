@@ -117,7 +117,7 @@ function register() {
 </template>
 
 <style scoped>
-.card { height: calc(100dvh - 3.25rem); display: grid; grid-template: 3.35rem minmax(0, 1fr) / 3.25rem minmax(0,1fr) 50%; font-size: 1rem; color: #242424; overflow-wrap: anywhere }
+.card { min-height: 0; min-width: 0; display: grid; grid-template: 3.35rem minmax(0, 1fr) / 3.25rem minmax(0,1fr) 50%; font-size: 1rem; color: #242424; overflow-wrap: anywhere }
 .collapsed { grid-template-columns: 3.25rem minmax(0,1fr) }
 .ribbon { grid-column: 1 / -1; display: flex; border-bottom: 1px solid #ccc }
 .ribbon, aside { background: #e8e8e6 }
