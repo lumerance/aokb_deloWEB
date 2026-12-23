@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { counts, queries, recent, sections, statuses, visibleSections, type Section } from '../documents'
+import { counts, sections, statuses, visibleSections, type Section } from '../documents'
 
 const columns: Section[][] = [['draft', 'inbox', 'review'], ['control', 'projects']]
 </script>
@@ -19,26 +19,13 @@ const columns: Section[][] = [['draft', 'inbox', 'review'], ['control', 'project
         </section>
       </template>
     </div>
-    <div class="shortcuts">
-      <section class="panel">
-        <h2>Последние поисковые запросы</h2>
-        <a v-for="i of recent" :key="i" :href="'#/query/' + i">{{ queries[i] }}</a>
-      </section>
-      <section class="panel">
-        <h2>Последние личные папки</h2>
-        <a href="#/folders">Мои поручения</a>
-      </section>
-      <section class="panel">
-        <h2>Поиск</h2>
-        <a v-for="(label, i) of queries" :key="label" :href="'#/query/' + i">{{ label }}</a>
-      </section>
-    </div>
   </main>
 </template>
 
 <style scoped>
 .dashboard {
   display: grid;
+  /* Правая треть рабочего места остается свободной. */
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: .65rem;
   margin: 2rem .6rem 1.5rem;
@@ -57,5 +44,4 @@ a:hover, a:focus-visible { background: #fff0bd }
 span { min-width: 1.4rem; line-height: 1.5rem; text-align: center }
 .fresh { background: #fbd55b; font-weight: bold }
 .late { background: #ef5c62; color: white; font-weight: bold }
-.shortcuts .panel { padding-bottom: 1.9rem }
 </style>

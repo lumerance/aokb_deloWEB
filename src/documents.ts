@@ -16,10 +16,6 @@ export const statuses: Record<Section, string[]> = {
     'До срока осталось 5 дней и более', 'До срока осталось 10 дней и более'],
   projects: ['Все', 'Новые'],
 }
-export const queries = [
-  'Зарегистрированные сегодня', 'РК входящих документов', 'РК за последнюю неделю',
-  'РК исходящих документов', 'РК писем граждан', 'Поиск проектов документов',
-]
 export const groups = [
   'Входящие из вышестоящих организаций', 'Входящие из разных организаций и предприятий',
   'Входящие из подведомственных организаций и филиалов', 'Исходящие документы',
@@ -54,7 +50,6 @@ export interface DocumentRow {
   section: Section
   unread: boolean
   status: string
-  personal: boolean
   resolution: string
 }
 
@@ -63,7 +58,7 @@ function record(id: string, subject: string, sender: string, section: Section, a
   return {
     id, subject, sender, section, date: dateAt(-age), due: dateAt(days),
     group: groups[group], kind: section === 'projects' ? 'Проекты' : kindOf(groups[group]),
-    status, unread: status === 'Новые', personal: section === 'control',
+    status, unread: status === 'Новые',
     resolution: 'Прошу рассмотреть и подготовить предложения.',
   }
 }
@@ -110,22 +105,7 @@ export const counts = computed(() => {
   return totals
 })
 
-export function queryFilter(row: DocumentRow, index: number) {
-  switch (index) {
-    case 0: return row.date === dateAt()
-    case 1: return row.kind === 'Входящие'
-    case 2: return row.date >= dateAt(-6) && row.date <= dateAt()
-    case 3: return row.kind === 'Исходящие'
-    case 4: return row.kind === 'Письма граждан'
-    case 5: return row.kind === 'Проекты'
-    default: return true
-  }
-}
 export const includesText = (value: string, term: string) =>
   value.toLowerCase().includes(term.trim().toLowerCase())
 
-export const recent = ref([1, 0])
-export function remember(index: number) {
-  recent.value = [index, ...recent.value.filter(i => i !== index)].slice(0, 2)
-}
 export const visibleSections = ref(Object.keys(sections))

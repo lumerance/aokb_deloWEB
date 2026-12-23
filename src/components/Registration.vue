@@ -22,7 +22,7 @@ function create() {
   const row: DocumentRow = {
     id: kind[0] + '-' + (100 + documents.value.length), kind, group: selected.value,
     date: date.value, due: due.value, subject: subject.value, sender: sender.value,
-    section: 'inbox', status: 'Новые', unread: true, personal: false, resolution: '',
+    section: 'inbox', status: 'Новые', unread: true, resolution: '',
   }
   documents.value.unshift(row)
   emit('created', row)

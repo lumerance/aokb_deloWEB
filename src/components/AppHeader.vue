@@ -5,13 +5,13 @@ defineProps<{ page: string }>()
 defineEmits<{ open: [dialog: 'registration' | 'settings' | 'exit'] }>()
 
 const links = [
-  ['search', 'Поиск'], ['cabinet', 'Кабинет'], ['folders', 'Личные папки'],
+  ['cabinet', 'Кабинет'],
   ['events', 'События'], ['calendar', 'Календарь'], ['reports', 'Отчеты'],
 ]
 const query = ref('')
 function search() {
   const text = query.value.trim()
-  location.hash = text ? '/quick/' + encodeURIComponent(text) : '/search'
+  if (text) location.hash = '/quick/' + encodeURIComponent(text)
 }
 </script>
 

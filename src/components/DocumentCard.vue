@@ -22,9 +22,6 @@ function save() {
     <div class="card">
       <div class="ribbon">
         <button @click="editing = true">Ввести<br />резолюцию</button>
-        <button @click="patch({ personal: !row.personal })">
-          {{ row.personal ? 'Убрать из личной папки' : 'Добавить в личную папку' }}
-        </button>
         <button @click="patch({ unread: !row.unread })">
           {{ row.unread ? 'Отметить ознакомление' : 'Отметить как новое' }}
         </button>

@@ -8,8 +8,7 @@ import DocumentList from './components/DocumentList.vue'
 import Modal from './components/Modal.vue'
 import Registration from './components/Registration.vue'
 import Reports from './components/Reports.vue'
-import SearchForm from './components/SearchForm.vue'
-import { visibleSections, sections, remember, queries, type DocumentRow } from './documents'
+import { visibleSections, sections, type DocumentRow } from './documents'
 
 const route = ref(location.hash)
 const path = computed(() => route.value.slice(2).split('/'))
@@ -18,17 +17,13 @@ const dialog = ref<'registration' | 'settings' | 'exit' | null>(null)
 const signedOut = ref(false)
 const prefs = ref<string[]>([])
 const current = ref<DocumentRow>()
-const lists = ['cabinet', 'list', 'folders', 'quick', 'query', 'results', 'events', 'day']
+const lists = ['cabinet', 'list', 'quick', 'events', 'day']
 
 function updateRoute() {
   route.value = location.hash
-  if (page.value === 'query' && queries[Number(path.value[1])]) remember(Number(path.value[1]))
   current.value = undefined
   dialog.value = null
   window.scrollTo(0, 0)
-}
-function runSearch(filters: Record<string, string>) {
-  location.hash = '/results/' + new URLSearchParams(filters)
 }
 function openCard(row: DocumentRow) {
   dialog.value = null
@@ -54,13 +49,10 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
   </div>
   <template v-else>
     <AppHeader :page="page" @open="prefs = [...visibleSections]; dialog = $event" />
-    <KeepAlive>
-      <SearchForm v-if="page === 'search'" @search="runSearch" />
-    </KeepAlive>
     <DocumentList v-if="lists.includes(page)" :path="path" @open="openCard" />
     <CalendarView v-else-if="page === 'calendar'" />
     <Reports v-else-if="page === 'reports'" :report="path[1]" />
-    <Dashboard v-else-if="page !== 'search'" />
+    <Dashboard v-else />
     <footer>
       <span>© Электронные Офисные Системы. Все права защищены, <a href="https://www.eos.ru/" target="_blank" rel="noopener">http://www.eos.ru</a></span>
       <span>версия 19.6</span>

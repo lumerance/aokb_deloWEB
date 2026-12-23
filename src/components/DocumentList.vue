@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
-  dateAt, documents, formatDate, includesText, matches, queries, queryFilter, sections, statuses,
+  dateAt, documents, formatDate, includesText, matches, sections, statuses,
   type Section, type DocumentRow,
 } from '../documents'
 
@@ -19,16 +19,12 @@ const page = computed(() => props.path[0])
 const section = computed<Section>(() => page.value === 'cabinet' ? 'inbox' : props.path[1] as Section)
 const filters = computed(() => ['cabinet', 'list'].includes(page.value) ? statuses[section.value] : null)
 const tab = computed(() => Number(props.path[2]) || 0)
-const search = computed(() => new URLSearchParams(props.path[1]))
 const text = computed(() => {
   try { return decodeURIComponent(props.path[1] || '') } catch { return '' }
 })
 const title = computed(() => {
   switch (page.value) {
-    case 'folders': return 'Мои поручения'
-    case 'query': return queries[Number(props.path[1])]
     case 'quick': return 'Быстрый поиск «' + text.value + '»'
-    case 'results': return 'Результаты поиска'
     case 'events': return 'События за сегодня'
     case 'day': return 'Поручения на ' + formatDate(text.value)
     default: return sections[section.value]
@@ -36,18 +32,10 @@ const title = computed(() => {
 })
 function filterDoc(row: DocumentRow) {
   switch (page.value) {
-    case 'folders': return row.personal
-    case 'query': return queryFilter(row, Number(props.path[1]))
     case 'quick': return [row.id, row.subject, row.sender, row.group, row.resolution, formatDate(row.date)]
       .some(value => includesText(value, text.value))
     case 'events': return row.date === dateAt() || row.due === dateAt()
     case 'day': return row.due === text.value
-    case 'results': {
-      const term = (key: string) => search.value.get(key) || ''
-      return (!term('kind') || row.kind === term('kind')) && row.date >= term('from')
-        && (!term('to') || row.date <= term('to'))
-        && (['sender', 'subject', 'group', 'id'] as const).every(k => includesText(row[k], term(k)))
-    }
     default: return row.section === section.value && matches(row, filters.value?.[tab.value] ?? 'Все')
   }
 }
@@ -59,11 +47,10 @@ const all = computed({
 })
 watch(() => props.path, () => { checked.value = [] })
 watch(rows, (next) => { checked.value = checked.value.filter(id => next.some(row => row.id === id)) })
-function updateSelection(action: 'read' | 'folder') {
+function markRead() {
   for (const row of rows.value) {
     if (!checked.value.includes(row.id)) continue
-    if (action === 'read') row.unread = false
-    else row.personal = page.value !== 'folders'
+    row.unread = false
   }
   checked.value = []
 }
@@ -73,11 +60,7 @@ function printList() { window.print() }
 <template>
   <main class="list">
     <div class="actions">
-      <a v-if="page === 'results'" href="#/search" class="action">Изменить критерии</a>
-      <button class="action" :disabled="!checked.length" @click="updateSelection('read')">Отметить ознакомление</button>
-      <button class="action" :disabled="!checked.length" @click="updateSelection('folder')">
-        {{ page === 'folders' ? 'Убрать из личной папки' : 'Добавить в личную папку' }}
-      </button>
+      <button class="action" :disabled="!checked.length" @click="markRead">Отметить ознакомление</button>
       <button class="action" @click="printList">Печать</button>
       <button class="action" @click="checked = []; sort = 'date'; desc = true">Обновить</button>
     </div>
