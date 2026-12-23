@@ -16,11 +16,11 @@ const page = computed(() => {
   const [name, section] = path.value
   return name === 'list' && !Object.hasOwn(sections, section) ? '' : name
 })
-const dialog = ref<'registration' | 'settings' | 'exit' | null>(null)
+const dialog = ref<'registration' | 'project' | 'import' | 'settings' | 'exit' | null>(null)
 const signedOut = ref(false)
 const prefs = ref<string[]>([])
 const current = ref<DocumentRow>()
-const lists = ['cabinet', 'list', 'quick', 'events', 'day']
+const lists = ['ready', 'cabinet', 'list', 'quick', 'events', 'day']
 
 function updateRoute() {
   route.value = location.hash
@@ -63,7 +63,7 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
   </template>
 
   <DocumentCard v-if="current" :row="current" @close="current = undefined" @update="updateCard" />
-  <Registration v-else-if="dialog === 'registration'" @close="dialog = null" @created="openCard" />
+  <Registration v-else-if="dialog === 'registration' || dialog === 'import' || dialog === 'project'" :mode="dialog" @close="dialog = null" @created="openCard" />
   <Modal v-else-if="dialog === 'settings'" title="Настройка главной страницы" @close="dialog = null">
     <div class="options">
       <label v-for="(label, name) in sections" :key="name">

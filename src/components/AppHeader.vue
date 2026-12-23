@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import DropMenu from './DropMenu.vue'
+import { sections, statuses } from '../documents'
 import { ref } from 'vue'
 
 defineProps<{ page: string }>()
-defineEmits<{ open: [dialog: 'registration' | 'settings' | 'exit'] }>()
+defineEmits<{ open: [dialog: 'registration' | 'project' | 'import' | 'settings' | 'exit'] }>()
 
 const links = [
-  ['cabinet', 'Кабинет'],
   ['events', 'События'], ['calendar', 'Календарь'], ['reports', 'Отчеты'],
 ]
 const query = ref('')
@@ -25,7 +26,19 @@ function search() {
     </a>
     <div class="menu">
       <nav>
-        <button @click="$emit('open', 'registration')">Регистрация</button>
+        <DropMenu label="Регистрация" hover>
+          <button @click="$emit('open', 'registration')">Регистрировать документ</button>
+          <button @click="$emit('open', 'project')">Регистрировать проект документа</button>
+          <a class="separator" href="#/ready">Проекты, готовые к регистрации</a>
+          <button @click="$emit('open', 'import')">Из электронных источников</button>
+        </DropMenu>
+        <DropMenu label="Кабинет" hover>
+          <template v-for="(title, key) in sections" :key="key">
+            <a :href="'#/list/' + key + '/0'">{{ title }}</a>
+            <a v-for="(label, i) in statuses[key].slice(1)" :key="label" class="indent"
+               :href="'#/list/' + key + '/' + (i + 1)">{{ label }}</a>
+          </template>
+        </DropMenu>
         <a v-for="[key, label] in links" :key="key" :href="'#/' + key"
            :aria-current="page === key ? 'page' : undefined">{{ label }}</a>
       </nav>
@@ -74,8 +87,8 @@ header {
 .settings svg { width: 1.65rem; height: 1.65rem; display: block }
 .account button:hover { color: black }
 nav { height: 100% }
-nav > * { display: flex; align-items: center; padding: 0 .65rem; height: 100% }
-nav > :is(:hover, [aria-current]) { background: var(--selection) }
+nav > a { display: flex; align-items: center; padding: 0 .65rem; height: 100% }
+nav > a:is(:hover, [aria-current]) { background: var(--selection) }
 form { margin-left: auto; margin-right: .9rem; width: 19.8rem; min-width: 0; height: 2.44rem; background: white; border: .2rem solid #faedbc }
 input { font: italic 1.19rem Arial, sans-serif; border: 0; min-width: 0; width: 100%; padding: 0 .55rem; background: transparent }
 input::placeholder { color: #ccc }

@@ -24,6 +24,7 @@ const text = computed(() => {
 })
 const title = computed(() => {
   switch (page.value) {
+    case 'ready': return 'Проекты, готовые к регистрации'
     case 'quick': return 'Быстрый поиск «' + text.value + '»'
     case 'events': return 'События за сегодня'
     case 'day': return 'Поручения на ' + formatDate(text.value)
@@ -32,6 +33,7 @@ const title = computed(() => {
 })
 function filterDoc(row: DocumentRow) {
   switch (page.value) {
+    case 'ready': return row.section === 'projects' && row.status === 'Завизирован'
     case 'quick': return [row.id, row.subject, row.sender, row.group, row.resolution, formatDate(row.date)]
       .some(value => includesText(value, text.value))
     case 'events': return row.date === dateAt() || row.due === dateAt()

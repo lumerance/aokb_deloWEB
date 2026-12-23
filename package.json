@@ -8,9 +8,13 @@
     "typecheck": "vue-tsc --noEmit",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "test": "playwright test"
+    "test": "playwright test",
+    "offline": "npm run build && node scripts/offline.mjs"
   },
   "dependencies": {
+    "@lucide/vue": "^1.95.0",
+    "fflate": "^0.8.4",
+    "pdfjs-dist": "^5.4.624",
     "vue": "^3.5.48"
   },
   "devDependencies": {

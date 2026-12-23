@@ -1,3 +1,4 @@
+import { demoFiles } from './files'
 import { computed, ref } from 'vue'
 
 export const sections = {
@@ -45,12 +46,16 @@ export interface DocumentRow {
   section: Section
   unread: boolean
   status: string
+  files: File[]
+  previous?: File[][]
+  original?: boolean
   resolution: string
 }
 
 function record(id: string, subject: string, sender: string, section: Section, age: number,
                 days: number, group = 1, status = ''): DocumentRow {
   return {
+    files: demoFiles(id, subject, sender),
     id, subject, sender, section, date: dateAt(-age), due: dateAt(days),
     group: groups[group], kind: section === 'projects' ? 'Проекты' : kindOf(groups[group]),
     status, unread: status === 'Новые',
@@ -68,7 +73,7 @@ export const documents = ref<DocumentRow[]>([
   record('Пр-9', 'Приказ о назначении ответственных лиц', 'Отдел кадров', 'review', 1, 3, 6, 'Новые'),
   record('Пр-8', 'Распоряжение о проведении инвентаризации', 'Бухгалтерия', 'review', 4, 2, 7),
   record('П-12', 'Проект протокола совещания', 'Захаров П.Ф.', 'projects', 0, 5, 8, 'Новые'),
-  record('П-11', 'Проект программы мероприятия', 'Захаров П.Ф.', 'projects', 2, 7, 13),
+  record('П-11', 'Проект программы мероприятия', 'Захаров П.Ф.', 'projects', 2, 7, 13, 'Завизирован'),
 ])
 
 export function matches(row: DocumentRow, status: string) {

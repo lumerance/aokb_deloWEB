@@ -3,6 +3,13 @@ import { computed, ref } from 'vue'
 import { dateAt, documents, groups, includesText, kindOf, type DocumentRow } from '../documents'
 import Modal from './Modal.vue'
 
+const props = defineProps<{ mode: 'registration' | 'project' | 'import' }>()
+const project = props.mode === 'project'
+const files = ref<File[]>([])
+function pick(event: Event) {
+  files.value = Array.from((event.target as HTMLInputElement).files ?? [])
+  if (!subject.value) subject.value = files.value[0]?.name ?? ''
+}
 const emit = defineEmits<{ close: []; created: [row: DocumentRow] }>()
 const categories = ['Все группы документов', 'Входящие документы', 'Исходящие документы',
   'Письма граждан', 'Служебные записки', 'Приказы', 'Договоры', 'Заявки']
@@ -18,11 +25,11 @@ const filtered = computed(() => groups.filter(group => {
   return includesText(group, term.value) && (category.value === 0 || group === cat || kindOf(group) + ' документы' === cat)
 }))
 function create() {
-  const kind = kindOf(selected.value)
+  const kind = project ? 'Проекты' : kindOf(selected.value)
   const row: DocumentRow = {
     id: kind[0] + '-' + (100 + documents.value.length), kind, group: selected.value,
     date: date.value, due: due.value, subject: subject.value, sender: sender.value,
-    section: 'inbox', status: 'Новые', unread: true, resolution: '',
+    files: files.value, section: project ? 'projects' : 'inbox', status: 'Новые', unread: true, resolution: '',
   }
   documents.value.unshift(row)
   emit('created', row)
@@ -30,7 +37,7 @@ function create() {
 </script>
 
 <template>
-  <Modal title="Регистрация РК" @close="$emit('close')">
+  <Modal :title="project ? 'Регистрация РКПД' : mode === 'import' ? 'Из электронных источников' : 'Регистрация РК'" @close="$emit('close')">
     <template v-if="!selected">
       <div class="picker">
         <aside>
@@ -52,12 +59,13 @@ function create() {
     </template>
     <form v-else @submit.prevent="create">
       <h2>{{ selected }}</h2>
+      <label class="field">Файлы<input type="file" multiple :required="mode === 'import'" @change="pick" /></label>
       <label class="field">Дата регистрации<input v-model="date" type="date" required /></label>
       <label class="field">Корреспондент<input v-model.trim="sender" required /></label>
       <label class="field">Содержание<textarea v-model.trim="subject" required rows="5" /></label>
       <label class="field">Срок исполнения<input v-model="due" type="date" :min="date" required /></label>
       <div class="actions">
-        <button type="button" class="action" @click="selected = ''">Назад</button>
+        <button type="button" class="action" @click="selected = ''; files = []">Назад</button>
         <button class="action" :disabled="!sender || !subject">Зарегистрировать</button>
         <button type="button" class="action" @click="$emit('close')">Отмена</button>
       </div>
