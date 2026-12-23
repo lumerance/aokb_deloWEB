@@ -12,7 +12,10 @@ import { visibleSections, sections, type DocumentRow } from './documents'
 
 const route = ref(location.hash)
 const path = computed(() => route.value.slice(2).split('/'))
-const page = computed(() => path.value[0])
+const page = computed(() => {
+  const [name, section] = path.value
+  return name === 'list' && !Object.hasOwn(sections, section) ? '' : name
+})
 const dialog = ref<'registration' | 'settings' | 'exit' | null>(null)
 const signedOut = ref(false)
 const prefs = ref<string[]>([])

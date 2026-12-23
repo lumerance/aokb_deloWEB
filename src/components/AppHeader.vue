@@ -23,17 +23,6 @@ function search() {
         <small>главная страница</small>
       </span>
     </a>
-    <div class="account">
-      <span>Центральная картотека / Захаров П.Ф.</span>
-      <span class="user">Захаров П.Ф.</span>
-      <button class="settings" title="Настройки" aria-label="Настройки" @click="$emit('open', 'settings')">
-        <svg viewBox="0 0 24 24" fill="#faf9f7" stroke="#828282" stroke-width="1.6" stroke-linejoin="round">
-          <path d="M10 2h4l.6 2.4 1.8.8 2.2-1.3 2.7 2.9L20 9l.6 1.4 2.4.6v3l-2.5.7-.7 1.6 1.2 2.1-2.7 2.7-2.1-1.3-1.7.7L14 23h-4l-.6-2.5-1.7-.7-2.1 1.3-2.7-2.7 1.3-2.2-.7-1.5L1 14v-3l2.4-.7.7-1.5-1.3-2.1 2.8-2.8 2.2 1.3 1.6-.7Z"/>
-          <circle cx="12" cy="12.5" r="4"/>
-        </svg>
-      </button>
-      <button @click="$emit('open', 'exit')">Выход</button>
-    </div>
     <div class="menu">
       <nav>
         <button @click="$emit('open', 'registration')">Регистрация</button>
@@ -49,37 +38,46 @@ function search() {
         </button>
       </form>
     </div>
+    <div class="account">
+      <span class="user">Захаров П.Ф.</span>
+      <button class="settings" title="Настройки" aria-label="Настройки" @click="$emit('open', 'settings')">
+        <svg viewBox="0 0 24 24" fill="#faf9f7" stroke="#828282" stroke-width="1.6" stroke-linejoin="round">
+          <path d="M10 2h4l.6 2.4 1.8.8 2.2-1.3 2.7 2.9L20 9l.6 1.4 2.4.6v3l-2.5.7-.7 1.6 1.2 2.1-2.7 2.7-2.1-1.3-1.7.7L14 23h-4l-.6-2.5-1.7-.7-2.1 1.3-2.7-2.7 1.3-2.2-.7-1.5L1 14v-3l2.4-.7.7-1.5-1.3-2.1 2.8-2.8 2.2 1.3 1.6-.7Z"/>
+          <circle cx="12" cy="12.5" r="4"/>
+        </svg>
+      </button>
+      <button @click="$emit('open', 'exit')">Выход</button>
+    </div>
   </header>
 </template>
 
 <style scoped>
 header {
   display: grid;
-  grid-template: 2.9rem 2.8rem / 17.55% auto;
+  grid-template-columns: 13.6rem minmax(0, 1fr) auto;
+  height: 4.1rem;
   background: var(--paper);
   border-bottom: 1px solid #e6e2d7;
 }
 .brand {
   display: flex;
-  grid-row: span 2;
   align-items: center;
   justify-content: center;
   background: #f3efe3;
   border-right: 1px solid #e2ddce;
 }
-.brand span { width: min(87%, 14.8rem); padding-bottom: .35rem }
+.brand span { width: 11.7rem; padding-bottom: .15rem }
 .brand img { display: block; width: 100%; height: auto }
 .brand small { display: block; margin-top: -.58rem; text-align: right; font-size: .8rem; color: #435562 }
 .account, .menu, nav, form { display: flex; align-items: center }
-.account { background: var(--sand); padding: 0 .45rem 0 .65rem; gap: 1.35rem }
-.user { margin-left: auto }
+.account { border-left: 1px solid #e2ddce; padding: 0 .9rem; gap: 1rem }
 .settings svg { width: 1.65rem; height: 1.65rem; display: block }
 .account button:hover { color: black }
 nav { height: 100% }
 nav > * { display: flex; align-items: center; padding: 0 .65rem; height: 100% }
 nav > :is(:hover, [aria-current]) { background: var(--selection) }
-form { margin-left: auto; margin-right: .55rem; width: 19.8rem; height: 2.44rem; background: white; border: .2rem solid #faedbc }
-input { font: italic 1.19rem Arial, sans-serif; border: 0; width: 100%; padding: 0 .55rem; background: transparent }
+form { margin-left: auto; margin-right: .9rem; width: 19.8rem; min-width: 0; height: 2.44rem; background: white; border: .2rem solid #faedbc }
+input { font: italic 1.19rem Arial, sans-serif; border: 0; min-width: 0; width: 100%; padding: 0 .55rem; background: transparent }
 input::placeholder { color: #ccc }
 form button { display: grid; place-items: center; flex: none; width: 2.05rem; height: 100%; background: #ffedae; color: #b7a368 }
 form button:hover { background: #ffdf71 }

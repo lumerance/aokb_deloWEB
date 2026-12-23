@@ -34,7 +34,7 @@ const overview = computed(() => Object.entries(sections).map(([key, name]) => {
           </tr>
         </tbody>
       </table>
-      <p v-if="report === '1'"><a href="#/list/control/3">Просроченные поручения</a></p>
+      <p v-if="report === '1'"><a href="#/list/inbox/3">Просроченные документы на исполнении</a></p>
     </template>
   </main>
 </template>

@@ -2,10 +2,10 @@ import { test, expect } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
-  await expect(page.locator('section')).toHaveCount(5)
+  await expect(page.locator('section')).toHaveCount(3)
 })
 
-test('рабочее место сохраняет ширину двух колонок и свободное место справа', async ({ page }) => {
+test('рабочее место показывает три блока по центру и компактную шапку', async ({ page }) => {
   await expect(page).toHaveTitle('ДелоАОКБ')
   const logo = page.getByRole('img', { name: 'ДелоАОКБ' })
   await expect.poll(() => logo.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
@@ -13,18 +13,12 @@ test('рабочее место сохраняет ширину двух кол�
     await page.setViewportSize({ width, height })
     const positions = await page.locator('section').evaluateAll(elements =>
       elements.map(element => element.getBoundingClientRect()))
-    const columns = [positions[0], positions[3]]
-    expect(new Set(columns.map(col => col.y)).size).toBe(1)
-    for (let i = 0; i < columns.length; i++) {
-      expect(Math.abs(columns[i].x - width * [6, 304][i] / 900)).toBeLessThan(3)
-    }
-    expect(Math.abs(columns[1].right - width * 596 / 900)).toBeLessThan(4)
+    expect(new Set(positions.map(col => col.y)).size).toBe(1)
+    expect(Math.abs(positions[0].left - (width - positions[2].right))).toBeLessThan(1)
+    expect(positions[0].left).toBeGreaterThan(width * .05)
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width)
-    expect(await page.evaluate(() => document.body.scrollHeight)).toBe(height)
-    if (width === 900) {
-      expect(Math.abs(columns[0].y - 78)).toBeLessThan(1)
-      expect(Math.abs(positions[2].bottom - 403)).toBeLessThan(2)
-    }
+    const header = await page.locator('header').boundingBox()
+    expect(header!.height).toBeLessThan(width * .05)
   }
 })
 
@@ -69,5 +63,5 @@ test('настройка главной страницы', async ({ page }) => {
   await page.getByLabel('Настройки').click()
   await page.getByLabel('На визирование').uncheck()
   await page.getByText('Сохранить').click()
-  await expect(page.locator('section')).toHaveCount(4)
+  await expect(page.locator('section')).toHaveCount(2)
 })

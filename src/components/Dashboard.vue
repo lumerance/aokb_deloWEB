@@ -1,37 +1,32 @@
 <script setup lang="ts">
-import { counts, sections, statuses, visibleSections, type Section } from '../documents'
-
-const columns: Section[][] = [['draft', 'inbox', 'review'], ['control', 'projects']]
+import { counts, sections, statuses, visibleSections } from '../documents'
 </script>
 
 <template>
   <main class="dashboard" aria-label="Рабочее место пользователя">
-    <div v-for="column in columns" :key="column[0]">
-      <template v-for="key in column" :key="key">
-        <section v-if="visibleSections.includes(key)" class="panel">
-          <h2>{{ sections[key] }}</h2>
-          <a v-for="(label, i) of statuses[key]" :key="label" :href="'#/list/' + key + '/' + i">
-            {{ label }}
-            <span v-if="counts[key][i]" :class="{ fresh: label === 'Новые', late: label === 'Просрочено' }">
-              {{ counts[key][i] }}
-            </span>
-          </a>
-        </section>
-      </template>
-    </div>
+    <template v-for="(title, key) in sections" :key="key">
+      <section v-if="visibleSections.includes(key)" class="panel">
+        <h2>{{ title }}</h2>
+        <a v-for="(label, i) of statuses[key]" :key="label" :href="'#/list/' + key + '/' + i">
+          {{ label }}
+          <span v-if="counts[key][i]" :class="{ fresh: label === 'Новые', late: label === 'Просрочено' }">
+            {{ counts[key][i] }}
+          </span>
+        </a>
+      </section>
+    </template>
   </main>
 </template>
 
 <style scoped>
 .dashboard {
-  display: grid;
-  /* Правая треть рабочего места остается свободной. */
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
   gap: .65rem;
   margin: 2rem .6rem 1.5rem;
 }
-.panel { padding-bottom: 1.95rem }
-.panel + .panel { margin-top: -1px }
+.panel { flex: 0 1 25rem; padding-bottom: 1.95rem }
 h2 { height: 2.06rem; display: flex; align-items: center; padding: .1rem .9rem 0 }
 a {
   display: flex;

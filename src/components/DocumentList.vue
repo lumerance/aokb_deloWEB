@@ -73,7 +73,7 @@ function printList() { window.print() }
       <thead>
         <tr>
           <th><input v-model="all" type="checkbox" aria-label="Отметить все" /></th>
-          <th>Вид</th><th>К</th>
+          <th>Вид</th>
           <th v-for="(label, key) of columns" :key="key">
             <button @click="sortBy(key)">{{ sort === key ? desc ? '▼ ' : '▲ ' : '' }}{{ label }}</button>
           </th>
@@ -86,7 +86,6 @@ function printList() { window.print() }
         <tr v-for="row in rows" :key="row.id" :class="{ selected: checked.includes(row.id) }" @click="$emit('open', row)">
           <td @click.stop><input v-model="checked" type="checkbox" :value="row.id" :aria-label="'Отметить ' + row.id" /></td>
           <td><b class="type" :class="{ incoming: row.kind === 'Входящие' }">{{ row.kind[0] }}</b></td>
-          <td><b v-if="row.section === 'control'" class="type control-flag">К</b></td>
           <td><button class="number">{{ row.id }}</button></td>
           <td>{{ formatDate(row.date) }}</td>
           <td class="subject">{{ row.subject }}</td><td>{{ row.sender }}</td><td>Захаров П.Ф.</td>
@@ -107,12 +106,11 @@ function printList() { window.print() }
 input { margin: 0; width: .9rem; height: .9rem }
 tbody tr { cursor: pointer }
 td { height: 3.8rem; overflow-wrap: anywhere }
-td:nth-child(-n+5), td:nth-child(9) { width: 1%; white-space: nowrap }
-td:nth-child(7), td:last-child { width: 19% }
-td:nth-child(8) { width: 13% }
+td:nth-child(-n+4), td:nth-child(8) { width: 1%; white-space: nowrap }
+td:nth-child(6), td:last-child { width: 19% }
+td:nth-child(7) { width: 13% }
 .type { display: inline-block; background: #309cdc; color: white; width: 1rem; text-align: center }
 .incoming { background: orange }
-.control-flag { background: red }
 .selected { background: var(--selection) }
 .overdue { font-weight: bold; color: red }
 .number:hover { text-decoration: underline }
