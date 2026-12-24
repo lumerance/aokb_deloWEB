@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { admin, online, me, activeUsers, accounts, writable } from '../users'
 import DropMenu from './DropMenu.vue'
-import { sections, statuses } from '../documents'
+import type { DocumentRow } from '../documents'
+import Reminders from './Reminders.vue'
+import { Settings } from '@lucide/vue'
 import { ref } from 'vue'
 
 defineProps<{ page: string }>()
-defineEmits<{ open: [dialog: 'registration' | 'project' | 'import' | 'settings' | 'exit'] }>()
+defineEmits<{ open: [dialog: 'project' | 'settings' | 'exit']; document: [row:DocumentRow] }>()
 
 const links = [
-  ['events', 'События'], ['calendar', 'Календарь'], ['reports', 'Отчеты'],
+  ['calendar', 'Календарь'], ['reports', 'Отчеты'],
 ]
 const query = ref('')
 function search() {
@@ -27,22 +29,12 @@ function search() {
     </a>
     <div class="menu">
       <nav>
-        <DropMenu v-if="writable" label="Регистрация" hover>
-          <button @click="$emit('open', 'registration')">Регистрировать документ</button>
-          <button @click="$emit('open', 'project')">Регистрировать проект документа</button>
-          <a class="separator" href="#/ready">Проекты, готовые к регистрации</a>
-          <button @click="$emit('open', 'import')">Из электронных источников</button>
-        </DropMenu>
-        <DropMenu label="Кабинет" hover>
-          <template v-for="(title, key) in sections" :key="key">
-            <a :href="'#/list/' + key + '/0'">{{ title }}</a>
-            <a v-for="(label, i) in statuses[key].slice(1)" :key="label" class="indent"
-               :href="'#/list/' + key + '/' + (i + 1)">{{ label }}</a>
-          </template>
+        <DropMenu label="Регистрация" hover>
+          <button :disabled="!writable" @click="$emit('open', 'project')">Проект документа</button>
+          <a href="#/mine">Мои документы</a>
         </DropMenu>
         <a v-for="[key, label] in links" :key="key" :href="'#/' + key"
            :aria-current="page === key ? 'page' : undefined">{{ label }}</a>
-        <a v-if="admin" href="#/users" :aria-current="page === 'users' ? 'page' : undefined">Пользователи</a>
       </nav>
       <form role="search" @submit.prevent="search">
         <input v-model="query" aria-label="Быстрый поиск" type="search" placeholder="Быстрый поиск" />
@@ -59,12 +51,12 @@ function search() {
               @change="me = accounts.find(u => u.id === ($event.target as HTMLSelectElement).value)">
         <option v-for="u in activeUsers" :key="u.id" :value="u.id">{{ u.full_name }}</option>
       </select>
-      <button class="settings" title="Настройки" aria-label="Настройки" @click="$emit('open', 'settings')">
-        <svg viewBox="0 0 24 24" fill="#faf9f7" stroke="#828282" stroke-width="1.6" stroke-linejoin="round">
-          <path d="M10 2h4l.6 2.4 1.8.8 2.2-1.3 2.7 2.9L20 9l.6 1.4 2.4.6v3l-2.5.7-.7 1.6 1.2 2.1-2.7 2.7-2.1-1.3-1.7.7L14 23h-4l-.6-2.5-1.7-.7-2.1 1.3-2.7-2.7 1.3-2.2-.7-1.5L1 14v-3l2.4-.7.7-1.5-1.3-2.1 2.8-2.8 2.2 1.3 1.6-.7Z"/>
-          <circle cx="12" cy="12.5" r="4"/>
-        </svg>
-      </button>
+      <Reminders @open="$emit('document',$event)" />
+      <DropMenu label="Настройки" class="settings">
+        <template #trigger><Settings /></template>
+        <button @click="$emit('open','settings')">Настройка главной страницы</button>
+        <a v-if="admin" href="#/users">Пользователи</a>
+      </DropMenu>
       <button @click="$emit('open', 'exit')">Выход</button>
     </div>
   </header>
@@ -89,8 +81,9 @@ header {
 .brand img { display: block; width: 100%; height: auto }
 .brand small { display: block; margin-top: -.58rem; text-align: right; font-size: .8rem; color: #435562 }
 .account, .menu, nav, form { display: flex; align-items: center }
-.account { border-left: 1px solid #e2ddce; padding: 0 .9rem; gap: 1rem }
+.account { border-left: 1px solid #e2ddce; padding: 0 .9rem; gap: .3rem; height:100% }
 .user { width: 9.5rem; border: 0; background: transparent; text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+.account :deep(.choices) { left:auto; right:0 }
 .settings svg { width: 1.65rem; height: 1.65rem; display: block }
 .account button:hover { color: black }
 nav { height: 100% }

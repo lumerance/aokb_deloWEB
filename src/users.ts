@@ -55,11 +55,12 @@ export function asList(data: any, key: string): any[] {
   return values
 }
 
-export async function pages(path: string, key: string) {
+export async function pages(path: string, key: string, params: Record<string,string> = {}) {
   const result = []
   const seen = new Set<string>()
   while (true) {
-    const batch = asList(await request(path + '?limit=200&offset=' + result.length), key)
+    const query = new URLSearchParams({...params,limit:'200',offset:String(result.length)})
+    const batch = asList(await request(path + '?' + query), key)
     for (const item of batch) {
       if (!item.id || seen.has(item.id)) throw Error('Некорректный идентификатор в списке ' + key)
       seen.add(item.id)

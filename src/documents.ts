@@ -1,4 +1,4 @@
-import { demoWorkflow, pending, type Workflow } from './workflow'
+import { demoWorkflow, myStep, type Workflow } from './workflow'
 import { me, online } from './users'
 import { demoFiles } from './files'
 import { computed, ref } from 'vue'
@@ -39,6 +39,7 @@ export const formatDate = (date: string) => date.split('-').reverse().join('.')
 
 export interface DocumentRow {
   author?: string
+  warning?: string
   remoteId?: string
   revision?: number
   assignee_id: string
@@ -54,7 +55,8 @@ export interface DocumentRow {
   unread: boolean
   status: string
   files: File[]
-  previous?: File[][]
+  previous?: {files: File[]; flow?: Workflow; status:string}[]
+  details?: {copy:string; access:string; delivery:string; composition:string; post:string; actual:string; note:string}
   original?: boolean
   resolution: string
 }
@@ -62,7 +64,7 @@ export interface DocumentRow {
 function record(id: string, subject: string, sender: string, section: Section, age: number,
                 days: number, group = 1, status = ''): DocumentRow {
   return {
-    assignee_id: '1', author: 'Захаров П.Ф.', flow: demoWorkflow(id,dateAt(-age)),
+    assignee_id: '1', author: 'Захаров П.Ф.', flow: demoWorkflow(id,dateAt(days)),
     files: demoFiles(id, subject, sender),
     id, subject, sender, section, date: dateAt(-age), due: dateAt(days),
     group: groups[group], kind: section === 'projects' ? 'Проекты' : kindOf(groups[group]),
@@ -84,7 +86,10 @@ export const documents = ref<DocumentRow[]>(online ? [] : [
   record('П-11', 'Проект программы мероприятия', 'Захаров П.Ф.', 'projects', 2, 7, 13, 'Завизирован'),
 ])
 
-export function matches(row: DocumentRow, status: string) {
+export function matches(row: DocumentRow, status: string, section?: string) {
+  const review = section === 'review' && myStep(row)
+  if (review && status === 'Новые') return !review.viewed
+  if (review && status === 'Просрочено') return Date.parse(review.due_at) <= Date.now()
   switch (status) {
     case 'Все': return true
     case 'Новые': return row.unread
@@ -94,16 +99,16 @@ export function matches(row: DocumentRow, status: string) {
   }
 }
 export function inSection(row: DocumentRow, section: string) {
-  if (row.section === section) return true
-  return section === 'review' && row.flow?.steps.some(step => !step.decision) &&
-    pending(row.flow).some(step => step.user_id === me.value?.id)
+  if (section === 'review' && row.flow) return Boolean(myStep(row))
+  if (section === 'projects') return row.section === section && row.assignee_id === me.value?.id
+  return row.section === section
 }
 
 export const counts = computed(() => {
   const totals: Record<string, number[]> = {}
   for (const [section, labels] of Object.entries(statuses)) {
     const rows = documents.value.filter(row => inSection(row,section))
-    totals[section] = labels.map(label => rows.filter(row => matches(row, label)).length)
+    totals[section] = labels.map(label => rows.filter(row => matches(row, label, section)).length)
   }
   return totals
 })

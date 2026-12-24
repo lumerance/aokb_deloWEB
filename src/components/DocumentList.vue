@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { userName } from '../users'
+import { me, userName } from '../users'
 import { computed, ref, watch } from 'vue'
 import {
   dateAt, documents, formatDate, includesText, inSection, matches, sections, statuses,
@@ -15,31 +15,31 @@ function sortBy(key: typeof sort.value) {
   desc.value = key === sort.value && !desc.value
   sort.value = key
 }
-const columns = { id: '№ РК', date: 'Дата рег.', subject: 'Содержание' }
+const columns = { id: '№ РК', date: 'Дата рег.', subject: 'Название / содержание' }
 const page = computed(() => props.path[0])
-const section = computed<Section>(() => page.value === 'cabinet' ? 'inbox' : props.path[1] as Section)
-const filters = computed(() => ['cabinet', 'list'].includes(page.value) ? statuses[section.value] : null)
+const section = computed<Section>(() => props.path[1] as Section)
+const filters = computed(() => page.value === 'list' ? statuses[section.value] : null)
 const tab = computed(() => Number(props.path[2]) || 0)
 const text = computed(() => {
   try { return decodeURIComponent(props.path[1] || '') } catch { return '' }
 })
 const title = computed(() => {
   switch (page.value) {
-    case 'ready': return 'Проекты, готовые к регистрации'
+    case 'mine': return 'Мои документы'
     case 'quick': return 'Быстрый поиск «' + text.value + '»'
-    case 'events': return 'События за сегодня'
     case 'day': return 'Поручения на ' + formatDate(text.value)
     default: return sections[section.value]
   }
 })
 function filterDoc(row: DocumentRow) {
   switch (page.value) {
-    case 'ready': return row.section === 'projects' && row.status === 'Завизирован'
-    case 'quick': return [row.id, row.subject, row.sender, userName(row.assignee_id), row.group, row.resolution, formatDate(row.date)]
-      .some(value => includesText(value, text.value))
-    case 'events': return row.date === dateAt() || row.due === dateAt()
+    case 'mine': return row.assignee_id === me.value?.id
+    case 'quick': {
+      const term = text.value.replace(/^№\s*/, '').trim()
+      return !!term && [row.id, row.subject].some(value => includesText(value, term))
+    }
     case 'day': return row.due === text.value
-    default: return inSection(row,section.value) && matches(row, filters.value?.[tab.value] ?? 'Все')
+    default: return inSection(row,section.value) && matches(row, filters.value?.[tab.value] ?? 'Все',section.value)
   }
 }
 const rows = computed(() => documents.value.filter(filterDoc).sort((a, b) =>
@@ -80,7 +80,7 @@ function printList() { window.print() }
           <th v-for="(label, key) of columns" :key="key">
             <button @click="sortBy(key)">{{ sort === key ? desc ? '▼ ' : '▲ ' : '' }}{{ label }}</button>
           </th>
-          <th>Корр./Подписал</th><th>Исполнитель</th>
+          <th>Корреспондент</th><th>Инициатор проекта</th>
           <th><button @click="sortBy('due')">{{ sort === 'due' ? desc ? '▼ ' : '▲ ' : '' }}План</button></th>
           <th>Текст поручения</th>
         </tr>

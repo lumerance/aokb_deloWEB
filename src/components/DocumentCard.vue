@@ -3,19 +3,18 @@ import { computed, ref, onMounted } from 'vue'
 import { ChevronRight, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import { dateAt, formatDate, kindOf, type DocumentRow } from '../documents'
 import ApprovalSheet from './ApprovalSheet.vue'
-import { activeUsers, assignable, errorText, me, online, userName, writable } from '../users'
-import { syncWorkflow } from '../workflow'
+import { activeUsers, assignable, errorText, me, online, request, userName, writable } from '../users'
+import { syncWorkflow, markViewed, rejected, docUrl } from '../workflow'
 import { updateDocument } from '../server'
 import Modal from './Modal.vue'
 import Attachments from './Attachments.vue'
-import DropMenu from './DropMenu.vue'
 
 const props = defineProps<{ row: DocumentRow }>()
 const emit = defineEmits<{ close: []; update: [row: DocumentRow] }>()
 const project = computed(() => props.row.section === 'projects')
 const type = computed(() => props.row.section === 'inbox' ? 'РК' : 'РКПД')
 const tab = ref('Краткие сведения')
-const tabs = ['Краткие сведения', 'Основные', 'Визы и подписи', 'Связки', 'Адресаты', 'Поручения']
+const tabs = ['Краткие сведения', 'Основные', 'Визы', 'Поручения']
 const editing = ref(false)
 const resolution = ref(props.row.resolution)
 const due = ref(props.row.due)
@@ -31,12 +30,16 @@ async function refresh() {
     await syncWorkflow(props.row)
     assignee.value = props.row.assignee_id
     loading.value = false
+    await markViewed(props.row)
   } catch (e) { error.value = errorText(e) }
 }
 onMounted(refresh)
 const history = computed(() => props.row.previous ?? [])
 const version = ref(history.value.length)
 const current = computed(() => version.value === history.value.length)
+const displayed = computed(() => current.value ? props.row : {...props.row,...history.value[version.value]})
+const canRevise = computed(() => current.value && !loading.value && writable.value && rejected(props.row.flow) &&
+  (assignable.value || props.row.assignee_id === me.value?.id))
 function patch(fields: Partial<DocumentRow>) { emit('update', { ...props.row, ...fields }) }
 function show(name: string) { assignee.value = props.row.assignee_id; tab.value = name; editing.value = false; collapsed.value = false }
 async function save() {
@@ -51,9 +54,28 @@ async function save() {
   } catch (e) { error.value = errorText(e) }
   finally { saving.value = false }
 }
-function newVersion() {
-  version.value = history.value.length + 1
-  patch({ previous: [...history.value, props.row.files], files: [...props.row.files], flow: undefined, status: 'На согласовании' })
+async function newVersion() {
+  if (!canRevise.value || saving.value) return
+  const row = props.row
+  saving.value = true
+  error.value = ''
+  try {
+    let revision = row.revision
+    if (online) {
+      const result = await request(docUrl(row) + '/actions','POST',{revision,action:'new_version'})
+      const doc = result?.document ?? result
+      revision = doc?.revision
+      if (!revision) {
+        const fresh = await request(docUrl(row))
+        revision = (fresh?.document ?? fresh)?.revision
+      }
+    }
+    const snapshot = {files:row.files,flow:row.flow,status:row.status}
+    version.value = history.value.length + 1
+    patch({previous:[...history.value,snapshot],revision,files:[...row.files],flow:undefined,status:'Черновик'})
+    show('Краткие сведения')
+  } catch (e) { error.value = errorText(e) }
+  finally { saving.value = false }
 }
 function register() {
   patch({ section: 'inbox', kind: kindOf(props.row.group), status: 'Зарегистрирован', date: dateAt(), unread: true })
@@ -68,19 +90,12 @@ function register() {
           <PanelLeftOpen v-if="collapsed" /><PanelLeftClose v-else />
         </button>
         <template v-if="type === 'РКПД'">
-          <button :disabled="!current || !writable" @click="show('Визы и подписи')">Визировать</button>
-          <button :disabled="online || !writable" @click="newVersion">Новая версия</button>
+          <button :disabled="!current || !writable" @click="show('Визы')">Визировать</button>
           <button v-if="project" :disabled="!current || online || !writable || row.status !== 'Завизирован'" @click="register">Направить на регистрацию</button>
         </template>
         <button v-else :disabled="!writable" @click="show('Поручения'); editing = true">Ввести резолюцию</button>
-        <button @click="show('Визы и подписи')">Лист согласования</button>
-        <button @click="patch({ unread: !row.unread })">{{ row.unread ? 'Отметить ознакомление' : 'Отметить как новое' }}</button>
-        <DropMenu label="Еще">
-          <template #trigger>Еще ⌄</template>
-          <button @click="show('Основные')">Основные сведения</button>
-          <button @click="show('Адресаты')">Адресаты</button>
-          <button :disabled="!writable" @click="show('Поручения'); editing = true">Ввести резолюцию</button>
-        </DropMenu>
+        <button v-if="canRevise" :disabled="saving" @click="newVersion">Новая версия</button>
+        <button @click="show('Визы')">Лист согласования</button>
       </div>
       <aside>
         <button v-for="name in tabs" :key="name" :class="{ active: tab === name && !collapsed }" @click="show(name)">
@@ -90,10 +105,11 @@ function register() {
       <div v-show="!collapsed" class="info">
         <div class="divider"><ChevronRight :size="16" /> ≡</div>
         <p v-if="error" role="alert">{{ error }} <button class="action" @click="refresh">Обновить</button></p>
+        <p v-if="row.warning" role="alert">{{ row.warning }} <button @click="patch({warning:undefined})">Закрыть</button></p>
         <p v-if="loading && !error">Загрузка…</p>
-        <div v-if="(editing || tab === 'Адресаты' || tab === 'Основные') && !loading" class="executor">
-          <label>Исполнитель
-            <select aria-label="Исполнитель" v-if="assignable && current" class="control" v-model="assignee">
+        <div v-if="(editing || tab === 'Основные') && !loading" class="executor">
+          <label>Инициатор проекта
+            <select aria-label="Инициатор проекта" v-if="assignable && current" class="control" v-model="assignee">
               <option v-for="user in activeUsers" :key="user.id" :value="user.id">{{ user.full_name }} ({{ user.username }})</option>
             </select>
             <b v-else>{{ userName(row.assignee_id) }}</b>
@@ -110,21 +126,25 @@ function register() {
         </form>
         <template v-else>
           <template v-if="tab === 'Основные' || tab === 'Краткие сведения'">
-            <span class="status" :class="{approved:row.status === 'Завизирован'}">{{ row.status === 'Новые' || !row.status ? (project ? 'На согласовании' : 'Зарегистрирован') : row.status }}</span>
+            <span class="status" :class="{approved:displayed.status === 'Завизирован'}">{{ displayed.status === 'Новые' || !displayed.status ? (displayed.flow ? 'На согласовании' : 'Зарегистрирован') : displayed.status }}</span>
             <p>Рег. №: <b>{{ row.id }}</b>　 От: {{ formatDate(row.date) }}　　 План: {{ formatDate(row.due) }}</p>
             <p>
               <label>Версия: <select v-model="version"><option v-for="n in history.length+1" :key="n" :value="n-1">{{ n }}</option></select></label>
               <label>Оригинал в эл. виде: <input type="checkbox" :checked="row.original" @change="patch({original: !row.original})" /></label>
             </p>
-            <div class="line"><span>{{ project ? 'Исполнители' : 'Корреспонденты' }} (1)</span><br /><b>{{ row.sender }}</b> {{ project ? '(Автор)' : '' }}</div>
+            <div v-if="tab === 'Краткие сведения'" class="line"><span>Инициатор проекта</span><br /><b>{{ userName(row.assignee_id) }}</b></div>
+            <p v-if="row.sender"><span>Корреспондент</span> {{ row.sender }}</p>
             <p class="line"><span>Содержание:</span> {{ row.subject }}</p>
+            <p v-if="row.details?.note" class="line"><span>Примечание</span> {{ row.details.note }}</p>
+            <p v-if="tab === 'Основные' && row.details">
+              Экз. № {{ row.details.copy }} · {{ row.details.access }} · {{ row.details.delivery }}
+              <br>Состав {{ row.details.composition || '—' }} · Почт. № {{ row.details.post || '—' }} · Факт {{ row.details.actual ? formatDate(row.details.actual) : '—' }}
+            </p>
             <p v-if="tab === 'Основные'"><span>Группа документов:</span> {{ row.group }}</p>
           </template>
-          <ApprovalSheet v-if="tab === 'Визы и подписи' || (tab === 'Краткие сведения' && row.section !== 'inbox')"
-                         :row="row" :compact="tab !== 'Визы и подписи'" :readonly="!current || loading"
-                         @open="show('Визы и подписи')" />
-          <p v-if="tab === 'Связки'">Связанные документы отсутствуют</p>
-          <p v-if="tab === 'Адресаты'"><span>Кому:</span> {{ userName(row.assignee_id) }}</p>
+          <ApprovalSheet v-if="tab === 'Визы' || (tab === 'Краткие сведения' && row.section !== 'inbox')"
+                         :key="version" :row="displayed" :compact="tab !== 'Визы'" :readonly="!current || loading"
+                         @open="show('Визы')" />
           <template v-if="tab === 'Поручения' || (tab === 'Краткие сведения' && row.section === 'inbox')">
             <article v-if="row.resolution">
               <h3>РУКОВОДСТВО<br />ГЕНЕРАЛЬНЫЙ ДИРЕКТОР</h3>
@@ -136,7 +156,7 @@ function register() {
           </template>
         </template>
       </div>
-      <Attachments :key="version" :type="type" :files="current ? row.files : history[version]" :readonly="!current" @change="patch({ files: $event })" />
+      <Attachments :key="version" :type="type" :files="displayed.files" :readonly="!current || !writable || saving" @change="patch({ files: $event })" />
     </div>
   </Modal>
 </template>

@@ -1,107 +1,108 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { dateAt, documents, groups, includesText, kindOf, type DocumentRow } from '../documents'
-import { activeUsers, me, assignable, online, errorText } from '../users'
+import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
+import { dateAt, documents, formatDate, type DocumentRow } from '../documents'
+import { activeUsers, me, assignable, online, errorText, userName } from '../users'
 import { createDocument } from '../server'
+import { start, type Participant } from '../workflow'
 import Modal from './Modal.vue'
+import Attachments from './Attachments.vue'
+import ReviewerFields from './ReviewerFields.vue'
 
-const props = defineProps<{ mode: 'registration' | 'project' | 'import' }>()
-const project = props.mode === 'project'
-const files = ref<File[]>([])
-function pick(event: Event) {
-  files.value = Array.from((event.target as HTMLInputElement).files ?? [])
-  if (!subject.value) subject.value = files.value[0]?.name ?? ''
-}
 const emit = defineEmits<{ close: []; created: [row: DocumentRow] }>()
-const categories = ['Все группы документов', 'Входящие документы', 'Исходящие документы',
-  'Письма граждан', 'Служебные записки', 'Приказы', 'Договоры', 'Заявки']
-const category = ref(0)
-const term = ref('')
+const files = ref<File[]>([])
 const date = ref(dateAt())
-const selected = ref('')
 const sender = ref('')
 const subject = ref('')
 const due = ref(dateAt(7))
-const filtered = computed(() => groups.filter(group => {
-  const cat = categories[category.value]
-  return includesText(group, term.value) && (category.value === 0 || group === cat || kindOf(group) + ' документы' === cat)
-}))
 const assignee = ref(me.value!.id)
+const extra = ref({copy:'1',access:'Общий',delivery:'E-MAIL',composition:'',post:'',actual:'',note:''})
+const reviewers = ref<Participant[]>([])
+const fields = ref<InstanceType<typeof ReviewerFields>>()
 const busy = ref(false)
+const collapsed = ref(false)
 const error = ref('')
+const number = computed(() => online ? 'Авто' : 'П-' + (100 + documents.value.length))
 async function create() {
-  const kind = project ? 'Проекты' : kindOf(selected.value)
-  const row: DocumentRow = {
-    assignee_id: assignee.value, id: kind[0] + '-' + (100 + documents.value.length), kind, group: selected.value,
-    date: date.value, due: due.value, subject: subject.value, sender: sender.value,
-    files: files.value, section: project ? 'projects' : 'inbox', status: 'Новые', unread: true, resolution: '',
-  }
+  if (busy.value) return
   busy.value = true
+  error.value = ''
   try {
+    const people = fields.value!.participants()
+    const row: DocumentRow = {
+      assignee_id:assignee.value,id:number.value,kind:'Проекты',group:'Заявки',
+      date:date.value,due:due.value,subject:subject.value,sender:sender.value || userName(assignee.value),
+      files:files.value,details:extra.value,section:'projects',status:'Зарегистрирован',unread:true,resolution:'',
+    }
     const result = online ? await createDocument(row,me.value!) : row
     documents.value.unshift(result)
-    emit('created',result)
+    const created = documents.value[0]
+    if (people.length) {
+      try { await start(created,people) }
+      catch (e) { created.warning = 'Проект создан. Проверьте лист согласования. ' + errorText(e) }
+    }
+    emit('created',created)
   } catch (e) { error.value = errorText(e) }
   finally { busy.value = false }
 }
 </script>
-
 <template>
-  <Modal :title="project ? 'Регистрация РКПД' : mode === 'import' ? 'Из электронных источников' : 'Регистрация РК'" @close="$emit('close')">
-    <template v-if="!selected">
-      <div class="picker">
-        <aside>
-          <button v-for="(label, i) of categories" :key="label" :class="{ active: i === category }"
-                  @click="category = i">{{ label }}</button>
-        </aside>
-        <div class="choices">
-          <input v-model="term" placeholder="Поиск по перечню" aria-label="Поиск по перечню" autofocus />
-          <button v-for="group of filtered" :key="group" @click="selected = group">
-            <b :class="{ incoming: kindOf(group) === 'Входящие' }">{{ kindOf(group)[0] }}</b>{{ group }}
-          </button>
-          <p v-if="!filtered.length" class="empty">Группы не найдены</p>
-        </div>
+  <Modal badge="П" :title="'РКПД № ' + number + ' от ' + formatDate(date) + ' (Заявки)'" @close="!busy && $emit('close')">
+    <div class="project" :class="{collapsed}">
+      <div class="tools">
+        <button title="Переключить панель сведений" @click="collapsed=!collapsed"><PanelLeftOpen v-if="collapsed"/><PanelLeftClose v-else/></button>
+        <button form="new-project" :disabled="busy || !subject" @click="collapsed=false">Зарегистрировать</button>
+        <button :disabled="busy" @click="$emit('close')">Отменить<br>регистрацию</button>
       </div>
-      <div class="actions">
-        <label>Дата РК <input v-model="date" type="date" class="control" required /></label>
-        <button class="action" @click="$emit('close')">Отмена</button>
-      </div>
-    </template>
-    <form v-else @submit.prevent="create">
-      <h2>{{ selected }}</h2>
-      <label class="field">Файлы<input type="file" multiple :required="mode === 'import'" @change="pick" /></label>
-      <label class="field">Дата регистрации<input v-model="date" type="date" required /></label>
-      <label class="field">Корреспондент<input v-model.trim="sender" required /></label>
-      <label class="field">Содержание<textarea v-model.trim="subject" required rows="5" /></label>
-      <label class="field">Исполнитель
-        <select v-model="assignee" required :disabled="!assignable">
-          <option v-for="u in activeUsers" :key="u.id" :value="u.id">{{ u.full_name }} ({{ u.username }})</option>
-        </select>
-      </label>
-      <p v-if="error" role="alert">{{ error }}</p>
-      <label class="field">Срок исполнения<input v-model="due" type="date" :min="date" required /></label>
-      <div class="actions">
-        <button type="button" class="action" @click="selected = ''; files = []">Назад</button>
-        <button class="action" :disabled="busy || !sender || !subject">Зарегистрировать</button>
-        <button type="button" class="action" @click="$emit('close')">Отмена</button>
-      </div>
-    </form>
+      <aside><button class="active" @click="collapsed=false">Основные</button></aside>
+      <form v-show="!collapsed" id="new-project" @submit.prevent="create">
+        <fieldset :disabled="busy">
+          <div class="meta">
+            <label class="wide">Тип документа<select class="control"><option>Заявки</option></select></label>
+            <label class="wide">Рег. №<input class="control" readonly :value="number" /></label>
+            <label>От<input class="control" type="date" v-model="date" required /></label>
+            <label>Экз. №<input class="control" inputmode="numeric" pattern="[1-9][0-9]*" v-model.trim="extra.copy" /></label>
+            <label>Состав<input class="control" v-model="extra.composition" /></label>
+            <label>План<input class="control" type="date" v-model="due" :min="date" required /></label>
+            <label>Доступ<select class="control" v-model="extra.access"><option>Общий</option></select></label>
+            <label>Почт. №<input class="control" v-model="extra.post" /></label>
+            <label>Факт<input class="control" type="date" v-model="extra.actual" /></label>
+            <label class="wide">Доставка<select class="control" v-model="extra.delivery"><option>E-MAIL</option><option>Почта</option><option>Лично</option></select></label>
+          </div>
+          <label class="line">Корреспондент<input class="control" v-model.trim="sender" maxlength="300" :placeholder="userName(assignee)" /></label>
+          <label class="line">Инициатор проекта
+            <select class="control" aria-label="Инициатор проекта" v-model="assignee" required :disabled="!assignable">
+              <option v-for="u in activeUsers" :key="u.id" :value="u.id">{{ u.full_name }} ({{ u.username }})</option>
+            </select>
+          </label>
+          <ReviewerFields ref="fields" :list="reviewers" :due="due"/>
+          <label class="field">Содержание<textarea v-model.trim="subject" required maxlength="2000" rows="3" placeholder="Название проекта" /></label>
+          <label class="field">Примечание<textarea v-model="extra.note" rows="3" maxlength="10000" /></label>
+          <p v-if="online">Дополнительные реквизиты, примечание и вложения доступны только в текущей вкладке.</p>
+          <p v-if="error" role="alert">{{ error }}</p>
+        </fieldset>
+      </form>
+      <Attachments type="РКПД" :files="files" :readonly="busy" @change="files=$event"/>
+    </div>
   </Modal>
 </template>
-
 <style scoped>
-.picker { width: 68rem; height: min(60vh, 38rem); display: grid; grid-template-columns: 12rem 1fr }
-aside { background: #e8e8e6; overflow: auto }
-.picker button { width: 100% }
-aside button { min-height: 3rem; border-bottom: 1px solid #ccc }
-.choices { overflow: auto; background: white }
-.choices input { width: 100%; padding: .35rem; border: 0; border-bottom: 1px solid #ddd; font: italic 1.2rem Arial }
-.choices button { text-align: left; padding: .22rem .45rem }
-.picker button:hover { background: #fff3d4 }
-b { display: inline-block; border-radius: 50%; width: 1.2rem; text-align: center; margin-right: .4rem; color: white; background: #4ca3d8 }
-.incoming { background: orange }
-.actions { padding: 1rem; border-top: 1px solid #ccc }
-.actions label { margin-right: auto }
-form { padding: 1rem; width: 51rem }
-h2 { font-size: 1.2rem; margin-bottom: 1rem }
+.project { display:grid; grid-template:3.25rem minmax(0,1fr) / 3.25rem minmax(0,1fr) 50%; min-height:0; font-size:.92rem }
+.collapsed { grid-template-columns:3.25rem minmax(0,1fr) }
+.tools,aside { background:#e8e8e6 }
+.tools { display:flex; grid-column:1/-1; border-bottom:1px solid #ccc }
+.tools button { width:10rem; border-right:1px solid #d5d5d5 }
+.tools button:first-child { width:3.25rem }
+.tools button:enabled:hover { background:var(--selection) }
+aside button { writing-mode:vertical-rl; transform:rotate(180deg); width:100%; height:8rem }
+form { overflow:auto; padding:1.25rem 1.2rem }
+fieldset { border:0; border-top:1px solid var(--line); padding:1rem 0; min-width:0; margin:0 }
+.meta { display:grid; grid-template-columns:1.15fr 1fr 1.35fr; gap:.4rem .55rem }
+.meta label { display:flex; align-items:center; gap:.32rem; white-space:nowrap; min-width:0 }
+.wide { grid-column:1/3 }
+.control { width:100%; padding:.18rem }
+.line { display:block; color:var(--blue); margin-top:.65rem }
+.line .control { display:block; margin-top:.28rem }
+.field { grid-template-columns:6.1rem 1fr; text-align:left; align-items:start }
+textarea { resize:vertical }
 </style>

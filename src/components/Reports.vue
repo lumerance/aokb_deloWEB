@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { documents, kinds, matches, sections } from '../documents'
+import { documents, inSection, kinds, matches, sections } from '../documents'
 
 defineProps<{ report?: string }>()
 const reports = ['Справка-напоминание', 'Сводка об исполнении', 'Сведения о документообороте']
 const overview = computed(() => Object.entries(sections).map(([key, name]) => {
-  const rows = documents.value.filter(row => row.section === key)
-  return [name, rows.length, rows.filter(row => row.unread).length, rows.filter(row => matches(row, 'Просрочено')).length]
+  const rows = documents.value.filter(row => inSection(row,key))
+  return [name, rows.length, rows.filter(row => matches(row,'Новые',key)).length, rows.filter(row => matches(row, 'Просрочено',key)).length]
 }))
 </script>
 <template>
