@@ -51,12 +51,13 @@ export interface DocumentRow {
   sender: string
   date: string
   due: string
+  deadline?: string
   section: Section
   unread: boolean
   status: string
   files: File[]
   previous?: {files: File[]; flow?: Workflow; status:string}[]
-  details?: {copy:string; access:string; delivery:string; composition:string; post:string; actual:string; note:string}
+  details?: {access:string; composition:string; actual:string; note:string}
   original?: boolean
   resolution: string
 }

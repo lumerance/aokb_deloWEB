@@ -80,7 +80,7 @@ function printList() { window.print() }
           <th v-for="(label, key) of columns" :key="key">
             <button @click="sortBy(key)">{{ sort === key ? desc ? '▼ ' : '▲ ' : '' }}{{ label }}</button>
           </th>
-          <th>Корреспондент</th><th>Инициатор проекта</th>
+          <th>Инициатор проекта</th>
           <th><button @click="sortBy('due')">{{ sort === 'due' ? desc ? '▼ ' : '▲ ' : '' }}План</button></th>
           <th>Текст поручения</th>
         </tr>
@@ -91,7 +91,7 @@ function printList() { window.print() }
           <td><b class="type" :class="{ incoming: row.kind === 'Входящие' }">{{ row.kind[0] }}</b></td>
           <td><button class="number">{{ row.id }}</button></td>
           <td>{{ formatDate(row.date) }}</td>
-          <td class="subject">{{ row.subject }}</td><td>{{ row.sender }}</td><td>{{ userName(row.assignee_id) }}</td>
+          <td class="subject">{{ row.subject }}</td><td>{{ userName(row.assignee_id) }}</td>
           <td :class="{ overdue: row.due < dateAt() }">{{ formatDate(row.due) }}</td><td>{{ row.resolution }}</td>
         </tr>
       </tbody>
@@ -109,9 +109,9 @@ function printList() { window.print() }
 input { margin: 0; width: .9rem; height: .9rem }
 tbody tr { cursor: pointer }
 td { height: 3.8rem; overflow-wrap: anywhere }
-td:nth-child(-n+4), td:nth-child(8) { width: 1%; white-space: nowrap }
-td:nth-child(6), td:last-child { width: 19% }
-td:nth-child(7) { width: 13% }
+td:nth-child(-n+4), td:nth-child(7) { width: 1%; white-space: nowrap }
+td:last-child { width: 19% }
+td:nth-child(6) { width: 13% }
 .type { display: inline-block; background: #309cdc; color: white; width: 1rem; text-align: center }
 .incoming { background: orange }
 .selected { background: var(--selection) }

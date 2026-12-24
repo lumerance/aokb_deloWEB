@@ -133,12 +133,10 @@ function register() {
               <label>Оригинал в эл. виде: <input type="checkbox" :checked="row.original" @change="patch({original: !row.original})" /></label>
             </p>
             <div v-if="tab === 'Краткие сведения'" class="line"><span>Инициатор проекта</span><br /><b>{{ userName(row.assignee_id) }}</b></div>
-            <p v-if="row.sender"><span>Корреспондент</span> {{ row.sender }}</p>
             <p class="line"><span>Содержание:</span> {{ row.subject }}</p>
             <p v-if="row.details?.note" class="line"><span>Примечание</span> {{ row.details.note }}</p>
             <p v-if="tab === 'Основные' && row.details">
-              Экз. № {{ row.details.copy }} · {{ row.details.access }} · {{ row.details.delivery }}
-              <br>Состав {{ row.details.composition || '—' }} · Почт. № {{ row.details.post || '—' }} · Факт {{ row.details.actual ? formatDate(row.details.actual) : '—' }}
+              Доступ {{ row.details.access }} · Состав {{ row.details.composition || '—' }} · Факт {{ row.details.actual ? formatDate(row.details.actual) : '—' }}
             </p>
             <p v-if="tab === 'Основные'"><span>Группа документов:</span> {{ row.group }}</p>
           </template>

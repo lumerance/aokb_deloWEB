@@ -2,33 +2,44 @@
 import { computed, ref } from 'vue'
 import { Eye } from '@lucide/vue'
 import { dateAt, formatDate, type DocumentRow } from '../documents'
-import { errorText, userName, writable } from '../users'
-import { decide, decisions, myStep, rejected, start, type Decision, type Participant } from '../workflow'
+import { updateDocument } from '../server'
+import { online, errorText, userName, writable } from '../users'
+import { decide, decisions, myStep, rejected, start, type Decision } from '../workflow'
 import ReviewerFields from './ReviewerFields.vue'
 
 const props = defineProps<{ row: DocumentRow; compact: boolean; readonly: boolean }>()
 defineEmits<{ open: [] }>()
-const draft = ref<Participant[]>([])
+const deadline = ref('')
+const draft = ref<{user_id:string}[]>([])
 const fields = ref<InstanceType<typeof ReviewerFields>>()
 const editing = ref(false)
 const busy = ref(false)
 const error = ref('')
 const comment = ref('')
 const steps = computed(() => props.row.flow?.steps ?? [])
+const commonDue = computed(() => {
+  const due = steps.value[0]?.due_at
+  return due && steps.value.every(step => step.due_at === due) ? due : undefined
+})
 const mine = computed(() => myStep(props.row))
 const canEdit = computed(() => writable.value && !props.readonly && !busy.value)
 function edit() {
   error.value = ''
   editing.value = true
-  const due = props.row.due > dateAt() ? props.row.due : dateAt(1)
-  draft.value = [{user_id:'',due_at:due+'T17:00'}]
+  const plan = props.row.deadline ?? props.row.due+'T17:00'
+  deadline.value = Date.parse(plan) > Date.now() ? plan : dateAt(1)+'T17:00'
+  draft.value = [{user_id:''}]
 }
 async function submit() {
   if (!canEdit.value || !draft.value.length) return
   busy.value = true
   error.value = ''
   try {
-    await start(props.row,fields.value!.participants())
+    const participants = fields.value!.participants()
+    const due = deadline.value.slice(0,10)
+    if (online && props.row.due !== due) await updateDocument(props.row,{due})
+    Object.assign(props.row,{due,deadline:deadline.value})
+    await start(props.row,participants)
     editing.value = false
   } catch (e) { error.value = errorText(e) }
   finally { busy.value = false }
@@ -52,7 +63,7 @@ async function vote(value: Decision) {
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <form v-if="editing && !compact" @submit.prevent="submit">
-      <ReviewerFields ref="fields" :list="draft" :due="row.due"/>
+      <ReviewerFields ref="fields" :list="draft" v-model="deadline" :date="row.date"/>
       <div class="actions">
         <button type="button" class="action" :disabled="busy" @click="editing=false; error=''">Отмена</button>
         <button class="action" :disabled="!canEdit || !draft.length">Начать согласование</button>
@@ -60,13 +71,14 @@ async function vote(value: Decision) {
     </form>
     <template v-else>
       <p v-if="!steps.length">Участники не назначены</p>
+      <p v-if="commonDue">Срок ознакомления для всех — {{ new Date(commonDue).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}) }}</p>
       <div v-for="step in steps" :key="step.id" class="step" :class="{active: step === mine}">
         <b>В</b>
         <span>{{ userName(step.user_id) }}</span>
         <span><Eye v-if="step.viewed" aria-label="Просмотрено" color="#27945b" :size="18" /></span>
         <span :class="{refused:step.decision==='reject'}">{{ step.decision ? decisions[step.decision] :
           rejected(row.flow) ? 'Остановлено' : 'На рассмотрении' }}</span>
-        <small>{{ step.decided_at ? formatDate(step.decided_at.slice(0,10)) : step.due_at ? 'До ' + new Date(step.due_at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}) : '' }}</small>
+        <small>{{ step.decided_at ? formatDate(step.decided_at.slice(0,10)) : !commonDue && step.due_at ? 'До ' + new Date(step.due_at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}) : '' }}</small>
         <i v-if="step.comment">{{ step.comment }}</i>
       </div>
       <div v-if="!compact && mine && !readonly && writable">
