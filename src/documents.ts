@@ -59,7 +59,8 @@ export interface DocumentRow {
   status: string
   files: File[]
   previous?: Pick<DocumentRow,'files'|'flow'|'status'|'due'|'deadline'|'subject'|'details'|'date'>[]
-  details?: {access:string; composition:string; actual:string; note:string}
+  draftReviewers?: string[]
+  details?: {description:string; note:string}
   original?: boolean
   resolution: string
 }

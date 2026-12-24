@@ -82,12 +82,13 @@ export async function syncWorkflow(row: DocumentRow, submitted = false) {
   if (!Number.isInteger(doc?.revision)) throw Error('Не удалось получить ревизию документа')
   if (row.flow?.draft && !submitted) {
     if (row.revision !== doc.revision) throw Error('Версия изменилась. Обновите список документов.')
-    return
+    return detail
   }
   row.revision = doc.revision
   row.status = doc.status ?? row.status
   row.assignee_id = doc.initiator_id ?? doc.assignee_id ?? row.assignee_id
   row.flow = flow
+  return detail
 }
 
 export async function markViewed(row: DocumentRow) {
@@ -101,7 +102,8 @@ export async function markViewed(row: DocumentRow) {
 }
 
 export function participants(list: {user_id:string}[], deadline: string) {
-  if (!list.length) return []
+  if (!list.length) throw Error('Добавьте хотя бы одного визирующего')
+  if (list.length > 30) throw Error('Допустимо до 30 визирующих')
   if (new Set(list.map(p => p.user_id)).size !== list.length) throw Error('Визирующие не должны повторяться')
   if (!(Date.parse(deadline) > Date.now())) throw Error('Укажите будущий срок ознакомления')
   const due_at = new Date(deadline).toISOString()
@@ -113,7 +115,7 @@ export function participants(list: {user_id:string}[], deadline: string) {
 
 export async function start(row: DocumentRow, reviewers: Participant[]) {
   if (!owner(row) || row.flow?.closed || !reviewers.length || (row.flow?.steps.length && !row.flow.draft)) throw Error('Нельзя начать согласование')
-  const draft = row.flow?.draft ? row.flow : undefined
+  const draft = row.flow?.draft && row.flow.steps.length ? row.flow : undefined
   if (draft) {
     const required = draft.steps.filter(s => !accepted(s))
     if (required.length !== reviewers.length || required.some(s => !reviewers.some(r => r.user_id === s.user_id)))
@@ -168,7 +170,7 @@ export async function createVersion(row: DocumentRow) {
   }
   flow!.closed = true
   row.previous = [...previous,{files,flow,status,due,deadline,subject,details,date}]
-  row.files = [...files]
+  row.files = online ? files.map(f => new File([f],f.name,{type:f.type,lastModified:f.lastModified})) : [...files]
   row.flow = {draft:true,steps:flow!.steps.map(s => accepted(s)
     ? {...s,source_version_number:s.source_version_number ?? previous.length+1,viewed:false,first_viewed_at:undefined,due_at:''}
     : {id:s.user_id,user_id:s.user_id,due_at:''})}

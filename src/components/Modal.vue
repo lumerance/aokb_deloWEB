@@ -35,9 +35,9 @@ dialog.document-window[open] {
   margin: auto;
   overflow: hidden;
 }
-.document-window .caption { height: 3.25rem; padding-left: 0; background: #ccc9be; gap: .4rem }
-.document-window .caption b { background: linear-gradient(45deg,#484848,#858585); color: white; font: bold 2.2rem/3.25rem Arial; width: 3.25rem; text-align: center }
-.document-window .caption span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.document-window > .caption { height: 3.25rem; padding-left: 0; background: #ccc9be; gap: .4rem }
+.document-window > .caption b { background: linear-gradient(45deg,#484848,#858585); color: white; font: bold 2.2rem/3.25rem Arial; width: 3.25rem; text-align: center }
+.document-window > .caption span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 dialog::backdrop { background: #0002 }
 .caption {
   background: linear-gradient(#e9e7e1, #ccc8bd 30%);

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
 import { ChevronRight, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
-import { formatDate, type DocumentRow } from '../documents'
+import { canView, formatDate, type DocumentRow } from '../documents'
+import Registration from './Registration.vue'
+import { readFiles } from '../attachments'
 import ApprovalSheet from './ApprovalSheet.vue'
 import { errorText, me, online, userName, writable } from '../users'
 import { syncWorkflow, markViewed, canRevise, createVersion, editableStep, accepted, approved, stepName, owner } from '../workflow'
@@ -18,19 +20,10 @@ const type = computed(() => props.row.section === 'inbox' ? 'РК' : 'РКПД')
 const tab = ref('Краткие сведения')
 const tabs = ['Краткие сведения', 'Основные', 'Визы', 'Поручения']
 const editing = ref(false)
-const reviseText = ref(false)
-const subject = ref('')
-const note = ref('')
-function editDraft() {
-  subject.value = props.row.subject
-  note.value = props.row.details?.note ?? ''
-  reviseText.value = true
-}
-function saveDraft() {
-  if (!canEditFiles.value || !subject.value.trim()) return
-  const details = props.row.details ?? {access:'Только участники',composition:'',actual:''}
-  patch({subject:subject.value.trim(),details:{...details,note:note.value.trim()}})
-  reviseText.value = false
+const editingDraft = ref(false)
+function savedDraft() {
+  editingDraft.value = false
+  show('Краткие сведения')
 }
 const resolution = ref(props.row.resolution)
 const due = ref(props.row.due)
@@ -42,7 +35,11 @@ async function refresh() {
   error.value = ''
   loading.value = true
   try {
-    if (!props.row.flow?.closed) await syncWorkflow(props.row)
+    if (online && !props.row.flow?.closed) {
+      const detail = await syncWorkflow(props.row)
+      if (!canView(props.row)) return
+      await readFiles(props.row,detail)
+    }
     loading.value = false
     await markViewed(props.row)
   } catch (e) { error.value = errorText(e) }
@@ -79,13 +76,15 @@ async function newVersion() {
     await createVersion(props.row)
     version.value = history.value.length
     show('Краткие сведения')
+    if (online) await refresh()
   } catch (e) { error.value = errorText(e) }
   finally { saving.value = false; confirming.value = false }
 }
 </script>
 
 <template>
-  <Modal :badge="type === 'РКПД' ? 'П' : row.kind[0]" :title="type + ' № ' + row.id + ' от ' + formatDate(row.date) + ' (' + row.group + ')'" @close="!saving && !voting && $emit('close')">
+  <Registration v-if="editingDraft" :row="row" @close="editingDraft=false" @created="savedDraft" />
+  <Modal v-else :badge="type === 'РКПД' ? 'П' : row.kind[0]" :title="type + ' № ' + row.id + ' от ' + formatDate(row.date) + ' (' + row.group + ')'" @close="!saving && !voting && $emit('close')">
     <div class="card" :class="{ collapsed }">
       <div class="ribbon">
         <button class="toggle" title="Переключить панель сведений" @click="collapsed = !collapsed">
@@ -95,7 +94,7 @@ async function newVersion() {
         <button v-else :disabled="!writable" @click="show('Поручения'); editing = true">Ввести резолюцию</button>
         <button v-if="canIssue" :disabled="locked" @click="confirming=true">Новая версия</button>
         <button @click="show('Визы')">Лист согласования</button>
-        <button v-if="type === 'РКПД' && canEditFiles && !online" @click="editDraft">Изменить черновик</button>
+        <button v-if="type === 'РКПД' && canEditFiles" @click="editingDraft=true">Изменить черновик</button>
         <PrintProject v-if="approved(displayed.flow) && !locked" :row="displayed" :version="version+1" />
       </div>
       <aside>
@@ -126,16 +125,14 @@ async function newVersion() {
               <span v-if="!current || displayed.flow?.closed"> · Закрытая версия</span>
             </p>
             <div v-if="tab === 'Краткие сведения'" class="line"><span>Инициатор проекта</span><br /><b>{{ userName(row.assignee_id) }}</b></div>
-            <p class="line"><span>Содержание:</span> {{ displayed.subject }}</p>
-            <p v-if="displayed.details?.note" class="line"><span>Примечание</span> {{ displayed.details.note }}</p>
-            <p v-if="tab === 'Основные' && displayed.details">
-              Доступ {{ displayed.details.access }} · Состав {{ displayed.details.composition || '—' }} · Факт {{ displayed.details.actual ? formatDate(displayed.details.actual) : '—' }}
-            </p>
+            <p class="line"><span>Название:</span> {{ displayed.subject }}</p>
+            <p v-if="displayed.details?.description" class="line multiline"><span>Содержание:</span> {{ displayed.details.description }}</p>
+            <p v-if="displayed.details?.note" class="line multiline"><span>Примечание</span> {{ displayed.details.note }}</p>
             <p v-if="tab === 'Основные'"><span>Группа документов:</span> {{ row.group }}</p>
           </template>
           <ApprovalSheet v-if="tab === 'Визы' || (tab === 'Краткие сведения' && row.section !== 'inbox')"
                          :key="version" :row="displayed" :compact="tab !== 'Визы'" :readonly="!current || loading || saving" @busy="voting=$event"
-                         @open="show('Визы')" />
+                         @open="show('Визы')" @edit="editingDraft=true" />
           <template v-if="tab === 'Поручения' || (tab === 'Краткие сведения' && row.section === 'inbox')">
             <article v-if="row.resolution">
               <h3>РУКОВОДСТВО<br />ГЕНЕРАЛЬНЫЙ ДИРЕКТОР</h3>
@@ -147,18 +144,8 @@ async function newVersion() {
           </template>
         </template>
       </div>
-      <Attachments :key="version" :type="type" :files="displayed.files" :readonly="!canEditFiles" @change="canEditFiles && patch({ files: $event })" />
+      <Attachments :key="version" :type="type" :files="displayed.files" :readonly="!canEditFiles || online" @change="canEditFiles && !online && patch({ files: $event })" />
     </div>
-    <Modal v-if="reviseText" title="Изменить черновик" @close="reviseText=false">
-      <form class="confirm" @submit.prevent="saveDraft">
-        <label>Содержание<textarea class="control" required v-model="subject" maxlength="2000" rows="4" /></label>
-        <label>Примечание<textarea class="control" v-model="note" maxlength="10000" rows="4" /></label>
-        <div class="actions">
-          <button type="button" class="action" @click="reviseText=false">Отмена</button>
-          <button class="action" :disabled="!subject.trim()">Сохранить</button>
-        </div>
-      </form>
-    </Modal>
     <Modal v-if="confirming" title="Создание новой версии" @close="!saving && (confirming=false)">
       <div class="confirm">
         <p>Версия {{ version+1 }} станет доступна только для чтения. Файлы будут скопированы в черновик версии {{ version+2 }}.</p>
@@ -177,6 +164,7 @@ async function newVersion() {
 </template>
 
 <style scoped>
+.multiline { white-space:pre-wrap }
 .card { min-height: 0; min-width: 0; display: grid; grid-template: 3.35rem minmax(0, 1fr) / 3.25rem minmax(0,1fr) 50%; font-size: 1rem; color: #242424; overflow-wrap: anywhere }
 .collapsed { grid-template-columns: 3.25rem minmax(0,1fr) }
 .ribbon { grid-column: 1 / -1; display: flex; border-bottom: 1px solid #ccc }

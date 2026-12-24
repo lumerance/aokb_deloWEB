@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 
 export const roles = { admin: 'Администратор', clerk: 'Делопроизводитель', user: 'Пользователь', viewer: 'Наблюдатель' }
 export type Role = keyof typeof roles
-export interface UserOption { id: string; username: string; full_name: string; position?: string }
+export interface UserOption { id: string; username: string; full_name: string; position?: string; department?: string; active?:boolean }
 export interface Account extends UserOption { role: Role; active: boolean }
 export type NewUser = Omit<Account, 'id' | 'active'> & { password: string }
 
@@ -11,20 +11,22 @@ export const online = Boolean(base)
 const demoKey = 'delo-aokb.demo.users.v1'
 const initial: Account[] = [
   { id: '1', username: 'zakharov', full_name: 'Захаров П.Ф.', active: true, role: 'admin' },
-  { id: '2', username: 'krylova', full_name: 'Крылова Ирина Александровна', active: true, role: 'clerk' },
-  { id: '3', username: 'petrova', full_name: 'Петрова Анна Сергеевна', active: true, role: 'user' },
-  { id: '4', username: 'volkov', full_name: 'Волков Андрей Петрович', active: true, role: 'user' },
+  { id: '2', username: 'krylova', position:'Делопроизводитель', department:'Канцелярия', full_name: 'Крылова Ирина Александровна', active: true, role: 'clerk' },
+  { id: '3', username: 'petrova', position:'Начальник отдела', department:'Отдел кадров', full_name: 'Петрова Анна Сергеевна', active: true, role: 'user' },
+  { id: '4', username: 'volkov', position:'Заместитель главного врача', department:'Администрация', full_name: 'Волков Андрей Петрович', active: true, role: 'user' },
 ]
 function demoAccounts(): Account[] {
   try {
     const saved = JSON.parse(localStorage.getItem(demoKey) || 'null')
-    if (Array.isArray(saved) && saved.some(a => a.id === '1' && a.active)) return saved
+    if (Array.isArray(saved) && saved.some(a => a.id === '1' && a.active)) {
+      return saved.map(account => ({...initial.find(user => user.id === account.id),...account}))
+    }
   } catch { /* Local files may lack browser storage. */ }
   return initial
 }
 export const accounts = ref<Account[]>(online ? [] : demoAccounts())
 const directory = ref<UserOption[]>([])
-export const activeUsers = computed(() => online ? directory.value : accounts.value.filter(a => a.active))
+export const activeUsers = computed(() => online ? directory.value.filter(u => u.active !== false) : accounts.value.filter(a => a.active))
 export const me = ref<Account | undefined>(online ? undefined : accounts.value[0])
 export const admin = computed(() => me.value?.role === 'admin')
 export const canCreateProject = computed(() => me.value?.active !== false && (admin.value || me.value?.role === 'clerk'))
@@ -120,4 +122,34 @@ export async function updateUser(user: Account, changes: Partial<Pick<Account,'a
     Object.assign(user,changes)
     persist()
   }
+}
+
+export async function fetchAttachment(path:string) {
+  const response = await fetch(base + path,{headers:{Authorization:'Bearer '+token},cache:'no-store'})
+  if (response.status === 401) clearSession()
+  if (!response.ok) throw Error('Ошибка скачивания файла ('+response.status+')')
+  return response.blob()
+}
+
+export function uploadAttachment(path:string,file:File,progress:(percent:number)=>void):Promise<any> {
+  const body = new FormData()
+  body.append('file',file)
+  return new Promise((resolve,reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST',base + path)
+    xhr.setRequestHeader('Authorization','Bearer '+token)
+    xhr.responseType = 'json'
+    xhr.timeout = 300000
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) progress(Math.floor(100*e.loaded/e.total))
+    }
+    xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(Error('Не получен ответ при загрузке «'+file.name+'».'))
+    xhr.onload = () => {
+      if (xhr.status === 401) clearSession()
+      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response)
+      else reject(Error(xhr.status === 409 ? 'Проект изменился. Откройте его заново.' :
+        'Не удалось загрузить «'+file.name+'» ('+xhr.status+').'))
+    }
+    xhr.send(body)
+  })
 }

@@ -85,6 +85,7 @@ async function print(includeFiles:boolean) {
     <div v-if="busy" ref="sheet" class="project-print">
       <h2>Лист согласования · № {{ row.id }} · версия {{ version }}</h2>
       <p>{{ row.subject }}</p>
+      <p v-if="row.details?.description" class="description">{{ row.details.description }}</p>
       <p>Инициатор проекта — {{ userName(row.assignee_id) }}</p>
       <ol><li v-for="(file,i) in row.files" :key="i">{{ file.name }}</li></ol>
       <table>
@@ -107,6 +108,7 @@ async function print(includeFiles:boolean) {
   body:has(.project-print) #app, body:has(.project-print) dialog, body:has(.project-print) dialog::backdrop { display:none !important }
   .project-print { display:block; color:black; font:11pt/1.35 Arial; overflow-wrap:anywhere }
   .project-print p { margin:1em 0 }
+  .project-print .description { white-space:pre-wrap }
   .project-print tr { break-inside:avoid }
   .project-print td { white-space:pre-wrap }
   .project-print article { break-before:page; font:12pt/1.3 'Times New Roman',serif }

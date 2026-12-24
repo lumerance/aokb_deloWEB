@@ -17,6 +17,10 @@ export function demoFiles(id: string, subject: string, sender: string) {
   return [note]
 }
 
+export function fileSize(bytes:number) {
+  return bytes < 1024 ? bytes+' Б' : bytes < 1048576 ? Math.ceil(bytes/1024)+' КБ' : (bytes/1048576).toFixed(2)+' МБ'
+}
+
 export function extension(file: File) {
   return file.name.split('.').pop()!.toLowerCase()
 }

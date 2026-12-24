@@ -9,6 +9,7 @@
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "playwright test",
+    "test:api": "playwright test -c playwright.api.config.ts",
     "offline": "npm run build && node scripts/offline.mjs"
   },
   "dependencies": {

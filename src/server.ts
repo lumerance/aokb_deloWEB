@@ -23,10 +23,11 @@ export async function createDocument(row: DocumentRow, current: Account) {
   const {group,subject,sender,date,due,section,assignee_id} = row
   const result = await request('/documents','POST',{group,subject,sender,date,due,section,assignee_id})
   const doc = result?.document ?? result
-  return {...fromServer({...row,...doc,id:doc?.id},current),files:row.files,details:row.details,deadline:row.deadline}
+  const created = fromServer({...row,...doc,id:doc?.id},current)
+  return {...created,details:row.details,deadline:row.deadline}
 }
 
-export async function updateDocument(row: DocumentRow, changes: Pick<Partial<DocumentRow>,'assignee_id'|'resolution'|'due'>) {
+export async function updateDocument(row: DocumentRow, changes: Pick<Partial<DocumentRow>,'subject'|'resolution'|'due'>) {
   const result = await request(docUrl(row),'PATCH',{revision:row.revision,...changes})
   const updated = result?.document ?? result
   const fresh = updated?.revision ? updated : await request(docUrl(row))
