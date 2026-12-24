@@ -1,0 +1,122 @@
+import { computed, ref } from 'vue'
+
+export const roles = { admin: 'Администратор', clerk: 'Делопроизводитель', user: 'Пользователь', viewer: 'Наблюдатель' }
+export type Role = keyof typeof roles
+export interface UserOption { id: string; username: string; full_name: string }
+export interface Account extends UserOption { role: Role; active: boolean }
+export type NewUser = Omit<Account, 'id' | 'active'> & { password: string }
+
+const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '')
+export const online = Boolean(base)
+const demoKey = 'delo-aokb.demo.users.v1'
+const initial: Account[] = [
+  { id: '1', username: 'zakharov', full_name: 'Захаров П.Ф.', active: true, role: 'admin' },
+  { id: '2', username: 'krylova', full_name: 'Крылова Ирина Александровна', active: true, role: 'clerk' },
+  { id: '3', username: 'petrova', full_name: 'Петрова Анна Сергеевна', active: true, role: 'user' },
+  { id: '4', username: 'volkov', full_name: 'Волков Андрей Петрович', active: true, role: 'user' },
+]
+function demoAccounts(): Account[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(demoKey) || 'null')
+    if (Array.isArray(saved) && saved.some(a => a.id === '1' && a.active)) return saved
+  } catch { /* Local files may lack browser storage. */ }
+  return initial
+}
+export const accounts = ref<Account[]>(online ? [] : demoAccounts())
+const directory = ref<UserOption[]>([])
+export const activeUsers = computed(() => online ? directory.value : accounts.value.filter(a => a.active))
+export const me = ref<Account | undefined>(online ? undefined : accounts.value[0])
+export const admin = computed(() => me.value?.role === 'admin')
+export const assignable = computed(() => admin.value || me.value?.role === 'clerk')
+export const writable = computed(() => !!me.value && me.value.role !== 'viewer')
+export const userName = (id: string) => activeUsers.value.find(u => u.id === id)?.full_name
+  ?? accounts.value.find(u => u.id === id)?.full_name ?? 'Недоступный пользователь'
+export const errorText = (e: unknown) => e instanceof Error ? e.message : 'Не удалось сохранить данные'
+let token = ''
+
+export async function request(path: string, method = 'GET', body?: unknown) {
+  if (!base) throw Error('Адрес API не задан')
+  const headers = new Headers()
+  if (token) headers.set('Authorization', 'Bearer ' + token)
+  if (body !== undefined) headers.set('Content-Type', 'application/json')
+  const res = await fetch(base + path, { method, headers, body: JSON.stringify(body), cache: 'no-store' })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    if (res.status === 401) clearSession()
+    const detail = typeof data?.detail === 'string' ? data.detail : null
+    throw Error(detail || ({401:'Войдите в систему заново',403:'Недостаточно прав',409:'Данные изменились. Обновите список.',422:'Проверьте заполненные поля'} as Record<number,string>)[res.status] || 'Ошибка API ' + res.status)
+  }
+  return data
+}
+
+export function asList(data: any, key: string): any[] {
+  const values = Array.isArray(data) ? data : data?.items ?? data?.[key]
+  if (!Array.isArray(values)) throw Error('Неизвестный формат списка ' + key)
+  return values
+}
+
+export async function pages(path: string, key: string) {
+  const result = []
+  const seen = new Set<string>()
+  while (true) {
+    const batch = asList(await request(path + '?limit=200&offset=' + result.length), key)
+    for (const item of batch) {
+      if (!item.id || seen.has(item.id)) throw Error('Некорректный идентификатор в списке ' + key)
+      seen.add(item.id)
+      result.push(item)
+    }
+    if (batch.length < 200) return result
+  }
+}
+
+export function clearSession() {
+  token = ''
+  me.value = undefined
+  accounts.value = []
+  directory.value = []
+}
+export async function login(username: string, password: string) {
+  const data = await request('/auth/login', 'POST', {username,password})
+  token = data?.access_token ?? data?.token
+  if (!token) throw Error('Сервер не вернул токен доступа')
+  const result = await request('/auth/me')
+  const user = result?.user ?? result
+  if (!user?.id || !Object.hasOwn(roles,user.role)) throw Error('Не удалось определить пользователя и роль')
+  directory.value = await pages('/users','users')
+  return user as Account
+}
+export async function logout() {
+  try { await request('/auth/logout', 'POST') } finally { clearSession() }
+}
+export async function refreshUsers() {
+  if (!online) return
+  const list = await pages('/users','users')
+  const all = admin.value ? asList(await request('/admin/users'),'users') : []
+  directory.value = list
+  accounts.value = all
+}
+
+export const storageWarning = ref('')
+function persist() {
+  try { localStorage.setItem(demoKey, JSON.stringify(accounts.value)) }
+  catch { storageWarning.value = 'Справочник доступен только до закрытия страницы.' }
+}
+export async function createUser(input: NewUser) {
+  if (!admin.value) throw Error('Недостаточно прав')
+  const {username, full_name, role} = input
+  if (accounts.value.some(u => u.username.toLowerCase() === username.toLowerCase())) throw Error('Этот логин уже занят')
+  if (online) {
+    await request('/admin/users','POST',input)
+  } else {
+    accounts.value.push({id: 'demo-' + (accounts.value.length + 1), username, full_name, role, active:true})
+    persist()
+  }
+}
+export async function updateUser(user: Account, changes: Partial<Pick<Account,'active'|'role'>>) {
+  if (!admin.value || me.value?.id === user.id) throw Error('Нельзя изменить эту учетную запись')
+  if (online) await request('/admin/users/' + encodeURIComponent(user.id),'PATCH',changes)
+  else {
+    Object.assign(user,changes)
+    persist()
+  }
+}

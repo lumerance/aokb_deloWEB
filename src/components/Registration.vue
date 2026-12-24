@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { dateAt, documents, groups, includesText, kindOf, type DocumentRow } from '../documents'
+import { activeUsers, me, assignable, online, errorText } from '../users'
+import { createDocument } from '../server'
 import Modal from './Modal.vue'
 
 const props = defineProps<{ mode: 'registration' | 'project' | 'import' }>()
@@ -24,15 +26,23 @@ const filtered = computed(() => groups.filter(group => {
   const cat = categories[category.value]
   return includesText(group, term.value) && (category.value === 0 || group === cat || kindOf(group) + ' документы' === cat)
 }))
-function create() {
+const assignee = ref(me.value!.id)
+const busy = ref(false)
+const error = ref('')
+async function create() {
   const kind = project ? 'Проекты' : kindOf(selected.value)
   const row: DocumentRow = {
-    id: kind[0] + '-' + (100 + documents.value.length), kind, group: selected.value,
+    assignee_id: assignee.value, id: kind[0] + '-' + (100 + documents.value.length), kind, group: selected.value,
     date: date.value, due: due.value, subject: subject.value, sender: sender.value,
     files: files.value, section: project ? 'projects' : 'inbox', status: 'Новые', unread: true, resolution: '',
   }
-  documents.value.unshift(row)
-  emit('created', row)
+  busy.value = true
+  try {
+    const result = online ? await createDocument(row,me.value!) : row
+    documents.value.unshift(result)
+    emit('created',result)
+  } catch (e) { error.value = errorText(e) }
+  finally { busy.value = false }
 }
 </script>
 
@@ -63,10 +73,16 @@ function create() {
       <label class="field">Дата регистрации<input v-model="date" type="date" required /></label>
       <label class="field">Корреспондент<input v-model.trim="sender" required /></label>
       <label class="field">Содержание<textarea v-model.trim="subject" required rows="5" /></label>
+      <label class="field">Исполнитель
+        <select v-model="assignee" required :disabled="!assignable">
+          <option v-for="u in activeUsers" :key="u.id" :value="u.id">{{ u.full_name }} ({{ u.username }})</option>
+        </select>
+      </label>
+      <p v-if="error" role="alert">{{ error }}</p>
       <label class="field">Срок исполнения<input v-model="due" type="date" :min="date" required /></label>
       <div class="actions">
         <button type="button" class="action" @click="selected = ''; files = []">Назад</button>
-        <button class="action" :disabled="!sender || !subject">Зарегистрировать</button>
+        <button class="action" :disabled="busy || !sender || !subject">Зарегистрировать</button>
         <button type="button" class="action" @click="$emit('close')">Отмена</button>
       </div>
     </form>

@@ -1,0 +1,35 @@
+import { documents, kindOf, type DocumentRow } from './documents'
+import { pages, request, type Account } from './users'
+import { docUrl } from './workflow'
+
+function fromServer(data: any, current: Account): DocumentRow {
+  if (!data?.id || !data.section || !data.date || !data.due) throw Error('Неизвестный формат карточки документа')
+  return {
+    id: String(data.number || data.id), remoteId: data.id, revision: data.revision,
+    group:data.group, kind:data.kind || kindOf(data.group), subject:data.subject,
+    sender:data.sender, section:data.section, date:data.date, due:data.due,
+    assignee_id:data.assignee_id ?? current.id, resolution:data.resolution ?? '',
+    status:data.status ?? '', unread:Boolean(data.unread), files:[],
+  }
+}
+
+export async function loadDocuments(current: Account) {
+  const rows = await pages('/documents','documents')
+  documents.value = rows.map(row => fromServer(row,current))
+}
+
+export async function createDocument(row: DocumentRow, current: Account) {
+  const {group,subject,sender,date,due,section,assignee_id} = row
+  const result = await request('/documents','POST',{group,subject,sender,date,due,section,assignee_id})
+  const doc = result?.document ?? result
+  return fromServer({...row,...doc,id:doc?.id},current)
+}
+
+export async function updateDocument(row: DocumentRow, changes: Pick<Partial<DocumentRow>,'assignee_id'|'resolution'|'due'>) {
+  const result = await request(docUrl(row),'PATCH',{revision:row.revision,...changes})
+  const updated = result?.document ?? result
+  const fresh = updated?.revision ? updated : await request(docUrl(row))
+  const revision = fresh?.document?.revision ?? fresh?.revision
+  if (!revision) throw Error('Обновите документ перед следующим изменением')
+  row.revision = revision
+}

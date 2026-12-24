@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { userName } from '../users'
 import { computed, ref, watch } from 'vue'
 import {
-  dateAt, documents, formatDate, includesText, matches, sections, statuses,
+  dateAt, documents, formatDate, includesText, inSection, matches, sections, statuses,
   type Section, type DocumentRow,
 } from '../documents'
 
@@ -34,11 +35,11 @@ const title = computed(() => {
 function filterDoc(row: DocumentRow) {
   switch (page.value) {
     case 'ready': return row.section === 'projects' && row.status === 'Завизирован'
-    case 'quick': return [row.id, row.subject, row.sender, row.group, row.resolution, formatDate(row.date)]
+    case 'quick': return [row.id, row.subject, row.sender, userName(row.assignee_id), row.group, row.resolution, formatDate(row.date)]
       .some(value => includesText(value, text.value))
     case 'events': return row.date === dateAt() || row.due === dateAt()
     case 'day': return row.due === text.value
-    default: return row.section === section.value && matches(row, filters.value?.[tab.value] ?? 'Все')
+    default: return inSection(row,section.value) && matches(row, filters.value?.[tab.value] ?? 'Все')
   }
 }
 const rows = computed(() => documents.value.filter(filterDoc).sort((a, b) =>
@@ -90,7 +91,7 @@ function printList() { window.print() }
           <td><b class="type" :class="{ incoming: row.kind === 'Входящие' }">{{ row.kind[0] }}</b></td>
           <td><button class="number">{{ row.id }}</button></td>
           <td>{{ formatDate(row.date) }}</td>
-          <td class="subject">{{ row.subject }}</td><td>{{ row.sender }}</td><td>Захаров П.Ф.</td>
+          <td class="subject">{{ row.subject }}</td><td>{{ row.sender }}</td><td>{{ userName(row.assignee_id) }}</td>
           <td :class="{ overdue: row.due < dateAt() }">{{ formatDate(row.due) }}</td><td>{{ row.resolution }}</td>
         </tr>
       </tbody>

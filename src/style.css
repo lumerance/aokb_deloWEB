@@ -60,3 +60,5 @@ tbody tr:hover { background: #fff3ce }
   body { min-width: 0; background: white }
   :root { font-size: 11px }
 }
+
+[role="alert"] { color: #a12420; padding: .5rem; overflow-wrap: anywhere }

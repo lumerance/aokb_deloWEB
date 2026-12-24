@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import CalendarView from './components/CalendarView.vue'
 import Dashboard from './components/Dashboard.vue'
@@ -8,7 +8,10 @@ import DocumentList from './components/DocumentList.vue'
 import Modal from './components/Modal.vue'
 import Registration from './components/Registration.vue'
 import Reports from './components/Reports.vue'
-import { visibleSections, sections, type DocumentRow } from './documents'
+import Users from './components/Users.vue'
+import Login from './components/Login.vue'
+import { admin, online, logout, me } from './users'
+import { documents, visibleSections, sections, type DocumentRow } from './documents'
 
 const route = ref(location.hash)
 const path = computed(() => route.value.slice(2).split('/'))
@@ -20,6 +23,14 @@ const dialog = ref<'registration' | 'project' | 'import' | 'settings' | 'exit' |
 const signedOut = ref(false)
 const prefs = ref<string[]>([])
 const current = ref<DocumentRow>()
+watch(me, user => {
+  if (online && !user) {
+    current.value = undefined
+    dialog.value = null
+    documents.value = []
+    location.hash = "/"
+  }
+})
 const lists = ['ready', 'cabinet', 'list', 'quick', 'events', 'day']
 
 function updateRoute() {
@@ -37,7 +48,10 @@ function updateCard(row: DocumentRow) {
 }
 function exit() {
   dialog.value = null
-  signedOut.value = true
+  if (online) {
+    documents.value = []
+    void logout().catch(() => {})
+  } else signedOut.value = true
   location.hash = '/'
 }
 window.addEventListener('hashchange', updateRoute)
@@ -45,14 +59,16 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
 </script>
 
 <template>
-  <div v-if="signedOut" class="session panel">
+  <Login v-if="online && !me" />
+  <div v-else-if="signedOut" class="session panel">
     <h2>ДелоАОКБ</h2>
     <p>Работа завершена</p>
     <button class="action" @click="signedOut = false">Вернуться на главную страницу</button>
   </div>
   <template v-else>
     <AppHeader :page="page" @open="prefs = [...visibleSections]; dialog = $event" />
-    <DocumentList v-if="lists.includes(page)" :path="path" @open="openCard" />
+    <Users v-if="page === 'users' && admin" />
+    <DocumentList v-else-if="lists.includes(page)" :path="path" @open="openCard" />
     <CalendarView v-else-if="page === 'calendar'" />
     <Reports v-else-if="page === 'reports'" :report="path[1]" />
     <Dashboard v-else />
@@ -62,6 +78,7 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
     </footer>
   </template>
 
+  <template v-if="me">
   <DocumentCard v-if="current" :row="current" @close="current = undefined" @update="updateCard" />
   <Registration v-else-if="dialog === 'registration' || dialog === 'import' || dialog === 'project'" :mode="dialog" @close="dialog = null" @created="openCard" />
   <Modal v-else-if="dialog === 'settings'" title="Настройка главной страницы" @close="dialog = null">
@@ -84,6 +101,7 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
       </div>
     </div>
   </Modal>
+  </template>
 </template>
 
 <style scoped>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { admin, online, me, activeUsers, accounts, writable } from '../users'
 import DropMenu from './DropMenu.vue'
 import { sections, statuses } from '../documents'
 import { ref } from 'vue'
@@ -26,7 +27,7 @@ function search() {
     </a>
     <div class="menu">
       <nav>
-        <DropMenu label="Регистрация" hover>
+        <DropMenu v-if="writable" label="Регистрация" hover>
           <button @click="$emit('open', 'registration')">Регистрировать документ</button>
           <button @click="$emit('open', 'project')">Регистрировать проект документа</button>
           <a class="separator" href="#/ready">Проекты, готовые к регистрации</a>
@@ -41,6 +42,7 @@ function search() {
         </DropMenu>
         <a v-for="[key, label] in links" :key="key" :href="'#/' + key"
            :aria-current="page === key ? 'page' : undefined">{{ label }}</a>
+        <a v-if="admin" href="#/users" :aria-current="page === 'users' ? 'page' : undefined">Пользователи</a>
       </nav>
       <form role="search" @submit.prevent="search">
         <input v-model="query" aria-label="Быстрый поиск" type="search" placeholder="Быстрый поиск" />
@@ -52,7 +54,11 @@ function search() {
       </form>
     </div>
     <div class="account">
-      <span class="user">Захаров П.Ф.</span>
+      <span v-if="online" class="user" :title="me?.full_name">{{ me?.full_name }}</span>
+      <select v-else class="user" aria-label="Демонстрационный пользователь" :value="me?.id"
+              @change="me = accounts.find(u => u.id === ($event.target as HTMLSelectElement).value)">
+        <option v-for="u in activeUsers" :key="u.id" :value="u.id">{{ u.full_name }}</option>
+      </select>
       <button class="settings" title="Настройки" aria-label="Настройки" @click="$emit('open', 'settings')">
         <svg viewBox="0 0 24 24" fill="#faf9f7" stroke="#828282" stroke-width="1.6" stroke-linejoin="round">
           <path d="M10 2h4l.6 2.4 1.8.8 2.2-1.3 2.7 2.9L20 9l.6 1.4 2.4.6v3l-2.5.7-.7 1.6 1.2 2.1-2.7 2.7-2.1-1.3-1.7.7L14 23h-4l-.6-2.5-1.7-.7-2.1 1.3-2.7-2.7 1.3-2.2-.7-1.5L1 14v-3l2.4-.7.7-1.5-1.3-2.1 2.8-2.8 2.2 1.3 1.6-.7Z"/>
@@ -84,6 +90,7 @@ header {
 .brand small { display: block; margin-top: -.58rem; text-align: right; font-size: .8rem; color: #435562 }
 .account, .menu, nav, form { display: flex; align-items: center }
 .account { border-left: 1px solid #e2ddce; padding: 0 .9rem; gap: 1rem }
+.user { width: 9.5rem; border: 0; background: transparent; text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
 .settings svg { width: 1.65rem; height: 1.65rem; display: block }
 .account button:hover { color: black }
 nav { height: 100% }

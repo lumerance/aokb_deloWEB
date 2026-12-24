@@ -1,3 +1,5 @@
+import { demoWorkflow, pending, type Workflow } from './workflow'
+import { me, online } from './users'
 import { demoFiles } from './files'
 import { computed, ref } from 'vue'
 
@@ -36,6 +38,11 @@ export function dateAt(offset = 0) {
 export const formatDate = (date: string) => date.split('-').reverse().join('.')
 
 export interface DocumentRow {
+  author?: string
+  remoteId?: string
+  revision?: number
+  assignee_id: string
+  flow?: Workflow
   id: string
   kind: string
   group: string
@@ -55,6 +62,7 @@ export interface DocumentRow {
 function record(id: string, subject: string, sender: string, section: Section, age: number,
                 days: number, group = 1, status = ''): DocumentRow {
   return {
+    assignee_id: '1', author: 'Захаров П.Ф.', flow: demoWorkflow(id,dateAt(-age)),
     files: demoFiles(id, subject, sender),
     id, subject, sender, section, date: dateAt(-age), due: dateAt(days),
     group: groups[group], kind: section === 'projects' ? 'Проекты' : kindOf(groups[group]),
@@ -63,7 +71,7 @@ function record(id: string, subject: string, sender: string, section: Section, a
   }
 }
 
-export const documents = ref<DocumentRow[]>([
+export const documents = ref<DocumentRow[]>(online ? [] : [
   record('В-58', 'О проведении рабочего совещания', 'Управление делами', 'inbox', 0, 7, 0, 'Новые'),
   record('В-49', 'Об утверждении плана работы на следующий квартал', 'Департамент развития', 'inbox', 0, 12, 1, 'Новые'),
   record('В-46', 'Запрос информации по договору № 56', 'ООО «Меридиан»', 'inbox', 1, 8, 1, 'Новые'),
@@ -85,10 +93,16 @@ export function matches(row: DocumentRow, status: string) {
     default: return row.status === status
   }
 }
+export function inSection(row: DocumentRow, section: string) {
+  if (row.section === section) return true
+  return section === 'review' && row.flow?.steps.some(step => !step.decision) &&
+    pending(row.flow).some(step => step.user_id === me.value?.id)
+}
+
 export const counts = computed(() => {
   const totals: Record<string, number[]> = {}
   for (const [section, labels] of Object.entries(statuses)) {
-    const rows = documents.value.filter(row => row.section === section)
+    const rows = documents.value.filter(row => inSection(row,section))
     totals[section] = labels.map(label => rows.filter(row => matches(row, label)).length)
   }
   return totals
