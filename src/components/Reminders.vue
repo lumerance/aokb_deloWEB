@@ -2,7 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Bell } from '@lucide/vue'
 import DropMenu from './DropMenu.vue'
-import { documents, type DocumentRow } from '../documents'
+import { documents, allDocuments, type DocumentRow } from '../documents'
 import { myStep, fetchWorkflow } from '../workflow'
 import { me, online, pages } from '../users'
 import { fromServer } from '../server'
@@ -27,12 +27,13 @@ async function load() {
   try {
     const reviews = await pages('/documents','documents',{section:'review'})
     if (account !== me.value) return
-    const known = new Set(documents.value.map(row => row.remoteId))
+    const known = new Set(allDocuments.value.map(row => row.remoteId))
     const ids = new Set(reviews.map(item => item.id))
     for (const item of reviews) {
-      if (!known.has(item.id)) documents.value.push(fromServer(item,account))
+      if (!known.has(item.id)) allDocuments.value.push(fromServer(item,account))
     }
-    const queue = documents.value.filter(row => ids.has(row.remoteId) || row.section === 'review' || myStep(row))
+    const queue = allDocuments.value.filter(row => ids.has(row.remoteId) || row.section === 'review' ||
+      (row.section === 'projects' && row.assignee_id !== account.id) || myStep(row))
     async function worker() {
       while (queue.length && me.value === account) {
         const row = queue.pop()!

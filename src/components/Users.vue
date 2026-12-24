@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { accounts, createUser, errorText, me, online, refreshUsers, roles, storageWarning, updateUser, type Account, type NewUser, type Role } from '../users'
+import { admin, accounts, createUser, errorText, me, online, refreshUsers, roles, storageWarning, updateUser, type Account, type NewUser, type Role } from '../users'
+import PasswordChange from './PasswordChange.vue'
 import Modal from './Modal.vue'
 
+const changing = ref(false)
+const changed = ref(false)
 const filter = ref('')
 const error = ref('')
 const loading = ref(false)
@@ -19,7 +22,7 @@ async function run(action?: () => Promise<void>) {
   } catch (e) { error.value = errorText(e) }
   finally { loading.value = false }
 }
-onMounted(() => run())
+onMounted(() => { if (admin.value) run() })
 function close() {
   adding.value = false
   Object.assign(form,{username:'',full_name:'',password:'',role:'user'})
@@ -41,6 +44,12 @@ function changeRole(user: Account, event: Event) {
 <template>
   <main class="workspace panel">
     <h2>Пользователи</h2>
+    <div v-if="!admin" class="actions">
+      <button class="action" @click="changing=true; changed=false">Сменить пароль</button>
+    </div>
+    <p v-if="changed" class="note" role="status">Пароль изменён</p>
+    <PasswordChange v-if="changing" @close="changing=false" @changed="changed=true; changing=false"/>
+    <template v-if="admin">
     <div class="actions">
       <input v-model="filter" class="control" type="search" aria-label="Поиск пользователей" placeholder="ФИО или логин" />
       <button class="action" :disabled="loading" @click="run()">Обновить</button>
@@ -57,7 +66,8 @@ function changeRole(user: Account, event: Event) {
             <option v-for="(label,key) in roles" :key="key" :value="key">{{ label }}</option>
           </select></td>
           <td>{{ user.active ? 'Активен' : 'Заблокирован' }}</td>
-          <td><button class="action" :disabled="loading || me?.id === user.id" @click="run(() => updateUser(user,{active: !user.active}))">{{ user.active ? 'Заблокировать' : 'Активировать' }}</button></td>
+          <td><button v-if="me?.id === user.id" class="action" @click="changing=true; changed=false">Сменить пароль</button>
+          <button v-else class="action" :disabled="loading" @click="run(() => updateUser(user,{active: !user.active}))">{{ user.active ? 'Заблокировать' : 'Активировать' }}</button></td>
         </tr>
       </tbody>
     </table>
@@ -75,6 +85,8 @@ function changeRole(user: Account, event: Event) {
         </div>
       </form>
     </Modal>
+    </template>
+    <p v-else class="note">{{ me?.full_name }} · {{ me?.username }}</p>
   </main>
 </template>
 <style scoped>

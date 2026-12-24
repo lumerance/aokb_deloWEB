@@ -1,4 +1,4 @@
-import { documents, kindOf, type DocumentRow } from './documents'
+import { allDocuments, kindOf, type DocumentRow } from './documents'
 import { pages, request, type Account } from './users'
 import { docUrl } from './workflow'
 
@@ -8,14 +8,14 @@ export function fromServer(data: any, current: Account): DocumentRow {
     id: String(data.number || data.id), remoteId: data.id, revision: data.revision,
     group:data.group, kind:data.kind || kindOf(data.group), subject:data.subject ?? data.title ?? '',
     sender:data.sender, section:data.section, date:data.date, due:data.due,
-    assignee_id:data.assignee_id ?? current.id, resolution:data.resolution ?? '',
+    assignee_id:data.assignee_id ?? (data.section === 'inbox' ? current.id : ''), resolution:data.resolution ?? '',
     status:data.status ?? '', unread:Boolean(data.unread), files:[],
   }
 }
 
 export async function loadDocuments(current: Account) {
   const rows = await pages('/documents','documents')
-  documents.value = rows.map(row => fromServer(row,current))
+  allDocuments.value = rows.map(row => fromServer(row,current))
 }
 
 export async function createDocument(row: DocumentRow, current: Account) {

@@ -38,6 +38,7 @@ export function dateAt(offset = 0) {
 export const formatDate = (date: string) => date.split('-').reverse().join('.')
 
 export interface DocumentRow {
+  restricted?: boolean
   author?: string
   warning?: string
   remoteId?: string
@@ -74,7 +75,7 @@ function record(id: string, subject: string, sender: string, section: Section, a
   }
 }
 
-export const documents = ref<DocumentRow[]>(online ? [] : [
+export const allDocuments = ref<DocumentRow[]>(online ? [] : [
   record('В-58', 'О проведении рабочего совещания', 'Управление делами', 'inbox', 0, 7, 0, 'Новые'),
   record('В-49', 'Об утверждении плана работы на следующий квартал', 'Департамент развития', 'inbox', 0, 12, 1, 'Новые'),
   record('В-46', 'Запрос информации по договору № 56', 'ООО «Меридиан»', 'inbox', 1, 8, 1, 'Новые'),
@@ -86,6 +87,15 @@ export const documents = ref<DocumentRow[]>(online ? [] : [
   record('П-12', 'Проект протокола совещания', 'Захаров П.Ф.', 'projects', 0, 5, 8, 'Новые'),
   record('П-11', 'Проект программы мероприятия', 'Захаров П.Ф.', 'projects', 2, 7, 13, 'Завизирован'),
 ])
+
+export function canView(row: DocumentRow) {
+  const id = me.value?.id
+  if (!id) return false
+  if (row.section === 'inbox' && !row.restricted && row.kind !== 'Проекты' && !row.flow && !row.previous) return true
+  return row.assignee_id === id || !!row.flow?.steps.some(step => step.user_id === id)
+}
+
+export const documents = computed(() => allDocuments.value.filter(canView))
 
 export function matches(row: DocumentRow, status: string, section?: string) {
   const review = section === 'review' && myStep(row)

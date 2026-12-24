@@ -16,6 +16,7 @@ const zoom = ref(100)
 const canvas = ref<HTMLCanvasElement>()
 const error = ref('')
 const image = ref('')
+const wordUrls: string[] = []
 const loading = ref(true)
 const viewer = ref<HTMLElement>()
 let task: ReturnType<typeof getDocument> | undefined
@@ -32,7 +33,8 @@ onMounted(async () => {
       task = getDocument({ data, isEvalSupported: false })
       pdf.value = await task.promise
     } else if (ext === 'docx') {
-      pages.value = readWord(new Uint8Array(await file.arrayBuffer()))
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      if (!closed) pages.value = readWord(bytes,wordUrls)
     } else if (['txt', 'csv', 'md'].includes(ext)) {
       pages.value = [[{ text: await file.text(), center: false, bold: false }]]
     } else if (['png','jpg','jpeg','gif','webp','bmp'].includes(ext)) {
@@ -71,6 +73,7 @@ watch([pdf, page, zoom], async ([doc, number, scale], _, cleanup) => {
 watch(page, () => viewer.value?.scrollTo(0, 0))
 onUnmounted(() => {
   closed = true
+  wordUrls.forEach(url => URL.revokeObjectURL(url))
   void task?.destroy()
   if (image.value) URL.revokeObjectURL(image.value)
 })
@@ -101,7 +104,8 @@ function changePage(event: Event) {
       <img v-else-if="image" :src="image" :alt="file.name" @error="error = 'Не удалось открыть изображение.'" />
       <article v-else>
         <template v-for="(block,i) of pages[page-1]" :key="i">
-          <table v-if="'rows' in block">
+          <img v-if="'picture' in block" :src="block.picture" alt="Изображение документа" />
+          <table v-else-if="'rows' in block">
             <tbody><tr v-for="(row,j) in block.rows" :key="j"><td v-for="(cell,k) in row" :key="k">{{ cell }}</td></tr></tbody>
           </table>
           <p v-else :class="{center:block.center, bold:block.bold}">{{ block.text }}</p>
@@ -124,6 +128,8 @@ input { width: 4rem; border: 1px solid #888; background: #242424; border-radius:
 img, canvas { display: block; width: 100% }
 article { font: 2.07cqw/1.26 'Times New Roman', serif; padding: 9% 9% 12% 13%; min-height: 141cqw; white-space: pre-wrap }
 article p { margin-bottom: 1.1em }
+article img { width:auto; max-width:100%; margin:.5em auto }
+article { overflow-wrap:anywhere }
 .center { text-align: center }
 .bold { font-weight: bold }
 td { border: 1px solid #333; padding: .35em }

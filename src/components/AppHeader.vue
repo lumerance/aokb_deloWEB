@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { admin, online, me, activeUsers, accounts, writable } from '../users'
+import { online, me, activeUsers, accounts, writable } from '../users'
 import DropMenu from './DropMenu.vue'
 import type { DocumentRow } from '../documents'
 import Reminders from './Reminders.vue'
@@ -55,7 +55,7 @@ function search() {
       <DropMenu label="Настройки" class="settings">
         <template #trigger><Settings /></template>
         <button @click="$emit('open','settings')">Настройка главной страницы</button>
-        <a v-if="admin" href="#/users">Пользователи</a>
+        <a href="#/users">Пользователи</a>
       </DropMenu>
       <button @click="$emit('open', 'exit')">Выход</button>
     </div>

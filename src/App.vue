@@ -10,8 +10,8 @@ import Registration from './components/Registration.vue'
 import Reports from './components/Reports.vue'
 import Users from './components/Users.vue'
 import Login from './components/Login.vue'
-import { admin, online, logout, me } from './users'
-import { documents, visibleSections, sections, type DocumentRow } from './documents'
+import { online, logout, me } from './users'
+import { allDocuments, canView, visibleSections, sections, type DocumentRow } from './documents'
 
 const route = ref(location.hash)
 const path = computed(() => route.value.slice(2).split('/'))
@@ -23,17 +23,27 @@ const dialog = ref<'project' | 'settings' | 'exit' | null>(null)
 const signedOut = ref(false)
 const prefs = ref<string[]>([])
 const current = ref<DocumentRow>()
+const notice = ref('')
+function created(row: DocumentRow) {
+  openCard(row)
+  if (!current.value) notice.value = row.warning || 'Проект создан. Доступ предоставлен инициатору и визирующим.'
+}
+watch(() => current.value && !canView(current.value), denied => {
+  if (denied) current.value = undefined
+})
 watch(me, user => {
+  notice.value = ''
+  current.value = undefined
+  dialog.value = null
   if (online && !user) {
-    current.value = undefined
-    dialog.value = null
-    documents.value = []
+    allDocuments.value = []
     location.hash = "/"
   }
 })
 const lists = ['mine', 'list', 'quick', 'day']
 
 function updateRoute() {
+  notice.value = ''
   route.value = location.hash
   current.value = undefined
   dialog.value = null
@@ -41,7 +51,7 @@ function updateRoute() {
 }
 function openCard(row: DocumentRow) {
   dialog.value = null
-  current.value = row
+  current.value = canView(row) ? row : undefined
 }
 function updateCard(row: DocumentRow) {
   if (current.value) Object.assign(current.value, row)
@@ -49,7 +59,7 @@ function updateCard(row: DocumentRow) {
 function exit() {
   dialog.value = null
   if (online) {
-    documents.value = []
+    allDocuments.value = []
     void logout().catch(() => {})
   } else signedOut.value = true
   location.hash = '/'
@@ -67,7 +77,8 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
   </div>
   <template v-else>
     <AppHeader :page="page" @document="openCard" @open="prefs = [...visibleSections]; dialog = $event" />
-    <Users v-if="page === 'users' && admin" />
+    <p v-if="notice" role="status" class="panel notice">{{ notice }} <button @click="notice=''">Закрыть</button></p>
+    <Users v-if="page === 'users'" :key="me?.id" />
     <DocumentList v-else-if="lists.includes(page)" :path="path" @open="openCard" />
     <CalendarView v-else-if="page === 'calendar'" />
     <Reports v-else-if="page === 'reports'" :report="path[1]" />
@@ -79,8 +90,8 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
   </template>
 
   <template v-if="me">
-  <DocumentCard v-if="current" :row="current" @close="current = undefined" @update="updateCard" />
-  <Registration v-else-if="dialog === 'project'" @close="dialog = null" @created="openCard" />
+  <DocumentCard v-if="current && canView(current)" :row="current" @close="current = undefined" @update="updateCard" />
+  <Registration v-else-if="dialog === 'project'" @close="dialog = null" @created="created" />
   <Modal v-else-if="dialog === 'settings'" title="Настройка главной страницы" @close="dialog = null">
     <div class="options">
       <label v-for="(label, name) in sections" :key="name">
@@ -105,6 +116,8 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
 </template>
 
 <style scoped>
+.notice { padding:.6rem; text-align:center }
+.notice button { color:var(--blue) }
 .session { margin: auto; padding: 1.5rem; text-align: center }
 .session p { margin: 1rem }
 .options { padding: 1.5rem }

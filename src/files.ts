@@ -30,30 +30,90 @@ export function download(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 30000)
 }
 
-type Block = { text: string; center: boolean; bold: boolean } | { rows: string[][] }
+type Block = { text: string; center: boolean; bold: boolean } | { rows: string[][] } | { picture: string }
 
-// Extract document text and tables only. No embedded HTML or external resources.
-export function readWord(bytes: Uint8Array): Block[][] {
-  const path = 'word/document.xml'
-  const xml = unzipSync(bytes, { filter: f => f.name === path && f.originalSize <= 16_000_000 })[path]
-  if (!xml) throw Error()
-  const doc = new DOMParser().parseFromString(strFromU8(xml), 'application/xml')
-  const elements = (node: Element | Document, name: string) => Array.from(node.getElementsByTagNameNS('*', name))
-  const value = (node: Element, name: string) => node.getAttributeNS(node.namespaceURI, name)
-  const text = (node: Element) => elements(node, 't').map(t => t.textContent).join('')
+function xmlDoc(bytes: Uint8Array) {
+  const doc = new DOMParser().parseFromString(strFromU8(bytes), 'application/xml')
+  if (doc.querySelector('parsererror')) throw Error()
+  return doc
+}
+function elements(node: Element | Document, name: string) {
+  return Array.from(node.getElementsByTagNameNS('*', name))
+}
+function attr(node: Element, name: string) {
+  return Array.from(node.attributes).find(a => a.localName === name)?.value
+}
+
+// Only parse local OOXML parts. Never render document-provided HTML or load external links.
+export function readWord(bytes: Uint8Array, urls: string[]): Block[][] {
+  let remaining = 48_000_000
+  const files = unzipSync(bytes, {filter: f => {
+    if (!/^word\/(?:(_rels\/)?(document|header\d*|footer\d*)\.xml(\.rels)?|media\/[^/]+\.(png|jpe?g|gif|webp|bmp))$/i.test(f.name)) return false
+    remaining -= f.originalSize
+    if (remaining < 0) throw Error()
+    return true
+  }})
+  if (!files['word/document.xml']) throw Error()
   const pages: Block[][] = [[]]
-  for (const child of elements(doc, 'body')[0].children) {
-    const page = pages[pages.length - 1]
-    if (child.localName === 'tbl') {
-      page.push({ rows: elements(child, 'tr').map(tr => elements(tr, 'tc').map(text)) })
-    } else if (child.localName === 'p') {
-      const content = elements(child, '*').map(el => el.localName === 't' ? el.textContent :
-        el.localName === 'br' ? '\n' : el.localName === 'tab' ? '\t' : '').join('')
-      page.push({ text: content, center: elements(child, 'jc').some(el => value(el, 'val') === 'center'),
-        bold: elements(child, 'b').length > 0 })
-      if (elements(child, 'br').some(el => value(el, 'type') === 'page')) pages.push([])
+  const pictures = new Map<string,string>()
+  function renderPart(path: string) {
+    const doc = xmlDoc(files[path])
+    const links = files[path.replace('word/','word/_rels/')+'.rels']
+    const media = new Map<string,string>()
+    if (links) {
+      for (const rel of elements(xmlDoc(links),'Relationship')) {
+        const target = rel.getAttribute('Target') ?? ''
+        if (rel.getAttribute('TargetMode') === 'External') continue
+        if (/^(?:\/word\/|\.\/)?media\/[^/]+$/.test(target))
+          media.set(rel.getAttribute('Id') ?? '', 'word/'+target.replace(/^(\/word\/|\.\/)/,''))
+      }
     }
+    function addPicture(node: Element) {
+      const file = media.get(attr(node,'embed') ?? attr(node,'id') ?? '')
+      if (!file || !files[file]) return
+      let picture = pictures.get(file)
+      if (!picture) {
+        const type = file.split('.').pop()!.toLowerCase().replace(/^jpg$/,'jpeg')
+        picture = URL.createObjectURL(new Blob([new Uint8Array(files[file])], {type:'image/'+type}))
+        urls.push(picture)
+        pictures.set(file,picture)
+      }
+      pages[pages.length-1].push({picture})
+    }
+    function visit(node: Element) {
+      if (['del','Fallback','moveFrom'].includes(node.localName)) return
+      if (node.localName === 'tbl') {
+        const rows = elements(node,'tr').map(tr => elements(tr,'tc').map(tc =>
+          elements(tc,'t').map(t => t.textContent).join('')))
+        if (rows.some(row => row.some(cell => cell.trim()))) pages[pages.length-1].push({rows})
+        elements(node,'blip').forEach(addPicture)
+        elements(node,'imagedata').forEach(addPicture)
+      } else if (node.localName === 'p') {
+        const center = elements(node,'jc').some(el => attr(el,'val') === 'center')
+        const bold = elements(node,'b').length > 0
+        let text = ''
+        function flush() {
+          if (text.trim()) pages[pages.length-1].push({text,center,bold})
+          text = ''
+        }
+        for (const el of elements(node,'*')) {
+          if (el.localName === 't') text += el.textContent
+          if (el.localName === 'tab') text += '\t'
+          if (el.localName === 'br' && attr(el,'type') === 'page') {
+            flush()
+            if (pages[pages.length-1].length) pages.push([])
+          } else if (el.localName === 'br') text += '\n'
+          if (['blip','imagedata'].includes(el.localName)) { flush(); addPicture(el) }
+        }
+        flush()
+      } else Array.from(node.children).forEach(visit)
+    }
+    visit(doc.documentElement)
   }
+  const parts = Object.keys(files)
+  parts.filter(p => /^word\/header\d*\.xml$/.test(p)).forEach(renderPart)
+  renderPart('word/document.xml')
+  parts.filter(p => /^word\/footer\d*\.xml$/.test(p)).forEach(renderPart)
   if (!pages[0].length) throw Error()
-  return pages
+  return pages.filter(page => page.length)
 }

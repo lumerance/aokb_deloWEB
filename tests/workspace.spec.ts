@@ -1,3 +1,4 @@
+import { zipSync, strToU8 } from 'fflate'
 import { test, expect } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
@@ -183,7 +184,7 @@ test('инициатор видит свой проект и назначает 
   await page.getByLabel('Инициатор проекта').selectOption('3')
   await page.getByLabel('Содержание').fill('Новая заявка отдела')
   await page.getByText('Зарегистрировать').click()
-  await expect(page.getByText('Участники не назначены')).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('Проект создан')
   await page.keyboard.press('Escape')
   await page.getByText('Регистрация',{exact:true}).click()
   await page.getByText('Мои документы').click()
@@ -206,4 +207,57 @@ test('инициатор видит свой проект и назначает 
   await page.getByText('Новая заявка отдела').click()
   await expect(page.getByLabel('Просмотрено')).toBeVisible()
   await expect(page.getByText('На рассмотрении')).toBeVisible()
+})
+
+test('проект скрыт от посторонних, включая администратора', async ({page}) => {
+  const actor = page.getByLabel('Демонстрационный пользователь')
+  await actor.selectOption('3')
+  await page.getByText('Регистрация',{exact:true}).click()
+  await page.getByText('Проект документа',{exact:true}).click()
+  await page.getByLabel('Содержание').fill('Закрытый проект')
+  await page.getByText('+ Добавить визирующего').click()
+  await page.getByLabel('Визирующие 1').selectOption('4')
+  await page.getByText('Зарегистрировать').click()
+  await expect(page.locator('dialog')).toContainText('Закрытый проект')
+  await page.keyboard.press('Escape')
+  await page.getByLabel('Быстрый поиск').fill('П-110')
+  await page.getByLabel('Быстрый поиск').press('Enter')
+  await expect(page.locator('tbody')).toContainText('Закрытый проект')
+  await actor.selectOption('4')
+  await expect(page.locator('tbody')).toContainText('Закрытый проект')
+  for (const id of ['2','1']) {
+    await actor.selectOption(id)
+    await expect(page.locator('tbody tr')).toHaveCount(0)
+  }
+  await page.getByText('Календарь',{exact:true}).click()
+  await expect(page.locator('.month')).not.toContainText('Закрытый проект')
+  await page.getByText('Отчеты',{exact:true}).click()
+  await page.getByText('Сведения о документообороте').click()
+  await expect(page.locator('tbody tr').last()).toContainText('10')
+})
+
+test('сотрудник может открыть только свою форму пароля', async ({page}) => {
+  await page.getByLabel('Настройки').click()
+  await page.getByText('Пользователи',{exact:true}).click()
+  await expect(page.getByText('Сменить пароль')).toHaveCount(1)
+  await page.getByLabel('Демонстрационный пользователь').selectOption('3')
+  await expect(page.locator('table')).toHaveCount(0)
+  await page.getByText('Сменить пароль').click()
+  await expect(page.locator('dialog')).toContainText('Петрова')
+  await expect(page.locator('dialog input[type=password]')).toHaveCount(3)
+  await expect(page.getByText('Сохранить')).toBeDisabled()
+})
+
+test('DOCX с вложенным блоком и встроенным сканом', async ({page}) => {
+  const xml = '<w:document xmlns:w="urn:word" xmlns:r="urn:rel" xmlns:a="urn:image"><w:body><w:sdt><w:sdtContent><w:p><w:r><w:br w:type="page"/><w:t>Заявка на материалы</w:t><a:blip r:embed="id1"/></w:r></w:p></w:sdtContent></w:sdt></w:body></w:document>'
+  const bytes = zipSync({
+    'word/document.xml': strToU8(xml),
+    'word/_rels/document.xml.rels': strToU8('<Relationships><Relationship Id="id1" Target="media/image1.png"/></Relationships>'),
+    'word/media/image1.png': Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
+  })
+  await page.getByText('Регистрация',{exact:true}).click()
+  await page.getByText('Проект документа',{exact:true}).click()
+  await page.getByLabel('Загрузить файлы').setInputFiles({name:'Скан.DOCX',mimeType:'application/octet-stream',buffer:Buffer.from(bytes)})
+  await expect(page.locator('.viewer')).toContainText('Заявка на материалы')
+  await expect.poll(() => page.locator('.viewer img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(1)
 })

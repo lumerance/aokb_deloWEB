@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
-import { dateAt, documents, formatDate, type DocumentRow } from '../documents'
+import { dateAt, allDocuments, formatDate, type DocumentRow } from '../documents'
 import { activeUsers, me, assignable, online, errorText, userName } from '../users'
 import { createDocument } from '../server'
 import { start } from '../workflow'
@@ -15,13 +15,13 @@ const date = ref(dateAt())
 const subject = ref('')
 const deadline = ref(dateAt(7)+'T17:00')
 const assignee = ref(me.value!.id)
-const extra = ref({access:'Общий',composition:'',actual:'',note:''})
+const extra = ref({access:'Только участники',composition:'',actual:'',note:''})
 const reviewers = ref<{user_id:string}[]>([])
 const fields = ref<InstanceType<typeof ReviewerFields>>()
 const busy = ref(false)
 const collapsed = ref(false)
 const error = ref('')
-const number = computed(() => online ? 'Авто' : 'П-' + (100 + documents.value.length))
+const number = computed(() => online ? 'Авто' : 'П-' + (100 + allDocuments.value.length))
 async function create() {
   if (busy.value) return
   busy.value = true
@@ -29,13 +29,13 @@ async function create() {
   try {
     const people = fields.value!.participants()
     const row: DocumentRow = {
-      assignee_id:assignee.value,id:number.value,kind:'Проекты',group:'Заявки',
+      assignee_id:assignee.value,id:number.value,restricted:true,kind:'Проекты',group:'Заявки',
       date:date.value,due:deadline.value.slice(0,10),deadline:deadline.value,subject:subject.value,sender:userName(assignee.value),
       files:files.value,details:extra.value,section:'projects',status:'Зарегистрирован',unread:true,resolution:'',
     }
     const result = online ? await createDocument(row,me.value!) : row
-    documents.value.unshift(result)
-    const created = documents.value[0]
+    allDocuments.value.unshift(result)
+    const created = allDocuments.value[0]
     if (people.length) {
       try { await start(created,people) }
       catch (e) { created.warning = 'Проект создан. Проверьте лист согласования. ' + errorText(e) }
@@ -61,7 +61,7 @@ async function create() {
             <label class="wide">Рег. №<input class="control" readonly :value="number" /></label>
             <label>От<input class="control" type="date" v-model="date" required /></label>
             <label>Состав<input class="control" v-model="extra.composition" /></label>
-            <label>Доступ<select class="control" v-model="extra.access"><option>Общий</option></select></label>
+            <label>Доступ<input class="control" readonly :value="extra.access" title="Инициатор и визирующие" /></label>
             <label>Факт<input class="control" type="date" v-model="extra.actual" /></label>
           </div>
           <label class="line">Инициатор проекта
@@ -91,7 +91,7 @@ async function create() {
 aside button { writing-mode:vertical-rl; transform:rotate(180deg); width:100%; height:8rem }
 form { overflow:auto; padding:1.25rem 1.2rem }
 fieldset { border:0; border-top:1px solid var(--line); padding:1rem 0; min-width:0; margin:0 }
-.meta { display:grid; grid-template-columns:1.15fr 1fr 1.35fr; gap:.4rem .55rem }
+.meta { display:grid; grid-template-columns:.9fr 1.55fr 1.35fr; gap:.4rem .55rem }
 .meta label { display:flex; align-items:center; gap:.32rem; white-space:nowrap; min-width:0 }
 .type { grid-column:1/-1 }
 .wide { grid-column:1/3 }
