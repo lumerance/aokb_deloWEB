@@ -11,8 +11,8 @@ export const sections = {
 export type Section = keyof typeof sections
 export const statuses: Record<Section, string[]> = {
   inbox: ['Все', 'Новые', 'Срок истекает', 'Просрочено'],
-  review: ['Все', 'Новые', 'Просрочено'],
-  projects: ['Все', 'Новые'],
+  review: ['Все', 'Новые', 'Просрочено', 'Мои решения'],
+  projects: ['Все', 'Новые', 'Черновик', 'Требует доработки', 'Согласован'],
 }
 export const groups = [
   'Входящие из вышестоящих организаций', 'Входящие из разных организаций и предприятий',
@@ -30,6 +30,7 @@ export function kindOf(group: string) {
   return kinds[2]
 }
 
+export const now = ref(Date.now())
 export function dateAt(offset = 0) {
   const d = new Date()
   d.setDate(d.getDate() + offset)
@@ -57,7 +58,7 @@ export interface DocumentRow {
   unread: boolean
   status: string
   files: File[]
-  previous?: {files: File[]; flow?: Workflow; status:string}[]
+  previous?: Pick<DocumentRow,'files'|'flow'|'status'|'due'|'deadline'|'subject'|'details'|'date'>[]
   details?: {access:string; composition:string; actual:string; note:string}
   original?: boolean
   resolution: string
@@ -70,7 +71,7 @@ function record(id: string, subject: string, sender: string, section: Section, a
     files: demoFiles(id, subject, sender),
     id, subject, sender, section, date: dateAt(-age), due: dateAt(days),
     group: groups[group], kind: section === 'projects' ? 'Проекты' : kindOf(groups[group]),
-    status, unread: status === 'Новые',
+    status:section !== 'inbox' && status !== 'Согласован' ? 'На согласовании' : status, unread: status === 'Новые',
     resolution: 'Прошу рассмотреть и подготовить предложения.',
   }
 }
@@ -85,7 +86,7 @@ export const allDocuments = ref<DocumentRow[]>(online ? [] : [
   record('Пр-9', 'Приказ о назначении ответственных лиц', 'Отдел кадров', 'review', 1, 3, 6, 'Новые'),
   record('Пр-8', 'Распоряжение о проведении инвентаризации', 'Бухгалтерия', 'review', 4, 2, 7),
   record('П-12', 'Проект протокола совещания', 'Захаров П.Ф.', 'projects', 0, 5, 8, 'Новые'),
-  record('П-11', 'Проект программы мероприятия', 'Захаров П.Ф.', 'projects', 2, 7, 13, 'Завизирован'),
+  record('П-11', 'Проект программы мероприятия', 'Захаров П.Ф.', 'projects', 2, 7, 13, 'Согласован'),
 ])
 
 export function canView(row: DocumentRow) {
@@ -95,12 +96,17 @@ export function canView(row: DocumentRow) {
   return row.assignee_id === id || !!row.flow?.steps.some(step => step.user_id === id)
 }
 
-export const documents = computed(() => allDocuments.value.filter(canView))
+// During revision reviewers can still open the last submitted file set.
+export const documents = computed(() => allDocuments.value.filter(canView).flatMap(row => {
+  if (!row.flow?.draft || row.assignee_id === me.value?.id) return [row]
+  const last = row.previous?.at(-1)
+  return last ? [{...row,...last,previous:row.previous!.slice(0,-1)}] : []
+}))
 
 export function matches(row: DocumentRow, status: string, section?: string) {
   const review = section === 'review' && myStep(row)
   if (review && status === 'Новые') return !review.viewed
-  if (review && status === 'Просрочено') return Date.parse(review.due_at) <= Date.now()
+  if (review && status === 'Просрочено') return Date.parse(review.due_at) <= now.value
   switch (status) {
     case 'Все': return true
     case 'Новые': return row.unread
@@ -115,11 +121,16 @@ export function inSection(row: DocumentRow, section: string) {
   return row.section === section
 }
 
+export function inFilter(row:DocumentRow, section:string, label:string) {
+  if (section === 'review' && label === 'Мои решения')
+    return row.flow?.steps.some(s => s.user_id === me.value?.id && s.decision)
+  return inSection(row,section) && matches(row,label,section)
+}
+
 export const counts = computed(() => {
   const totals: Record<string, number[]> = {}
   for (const [section, labels] of Object.entries(statuses)) {
-    const rows = documents.value.filter(row => inSection(row,section))
-    totals[section] = labels.map(label => rows.filter(row => matches(row, label, section)).length)
+    totals[section] = labels.map(label => documents.value.filter(row => inFilter(row,section,label)).length)
   }
   return totals
 })

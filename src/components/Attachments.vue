@@ -24,7 +24,7 @@ function add(list?: FileList | null) {
 }
 function remove() {
   const pos = toRemove.value
-  if (pos === undefined) return
+  if (props.readonly || pos === undefined) return
   if (index.value > pos || index.value === props.files.length - 1) index.value = Math.max(0, index.value - 1)
   emit('change', props.files.filter((_, i) => i !== pos))
   toRemove.value = undefined
@@ -40,7 +40,7 @@ function size(file: File) {
 
 <template>
   <div class="attachments" :class="{expanded}" @dragover.prevent @drop.prevent="add($event.dataTransfer?.files)">
-    <input ref="picker" hidden type="file" multiple aria-label="Загрузить файлы" @change="add(picker?.files)" />
+    <input ref="picker" :disabled="readonly" hidden type="file" multiple aria-label="Загрузить файлы" @change="add(picker?.files)" />
     <div class="bar">
       <DropMenu label="Список файлов" class="file-menu">
         <template #trigger>

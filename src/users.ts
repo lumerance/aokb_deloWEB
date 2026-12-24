@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 
 export const roles = { admin: 'Администратор', clerk: 'Делопроизводитель', user: 'Пользователь', viewer: 'Наблюдатель' }
 export type Role = keyof typeof roles
-export interface UserOption { id: string; username: string; full_name: string }
+export interface UserOption { id: string; username: string; full_name: string; position?: string }
 export interface Account extends UserOption { role: Role; active: boolean }
 export type NewUser = Omit<Account, 'id' | 'active'> & { password: string }
 
@@ -27,7 +27,7 @@ const directory = ref<UserOption[]>([])
 export const activeUsers = computed(() => online ? directory.value : accounts.value.filter(a => a.active))
 export const me = ref<Account | undefined>(online ? undefined : accounts.value[0])
 export const admin = computed(() => me.value?.role === 'admin')
-export const assignable = computed(() => admin.value || me.value?.role === 'clerk')
+export const canCreateProject = computed(() => me.value?.active !== false && (admin.value || me.value?.role === 'clerk'))
 export const writable = computed(() => !!me.value && me.value.role !== 'viewer')
 export const userName = (id: string) => activeUsers.value.find(u => u.id === id)?.full_name
   ?? accounts.value.find(u => u.id === id)?.full_name ?? 'Недоступный пользователь'

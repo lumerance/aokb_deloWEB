@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist'
-import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { openPdf } from '../pdf'
+import FileBlocks from './FileBlocks.vue'
 import { ChevronLeft, ChevronRight, Minus, Plus, Maximize, Download } from '@lucide/vue'
 import { download, extension, readWord } from '../files'
 
@@ -19,18 +20,15 @@ const image = ref('')
 const wordUrls: string[] = []
 const loading = ref(true)
 const viewer = ref<HTMLElement>()
-let task: ReturnType<typeof getDocument> | undefined
+let task: ReturnType<typeof openPdf> | undefined
 let closed = false
 
 onMounted(async () => {
   try {
     if (ext === 'pdf') {
-      if (!GlobalWorkerOptions.workerSrc.startsWith('blob:')) {
-        GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([worker], { type: 'text/javascript' }))
-      }
       const data = await file.arrayBuffer()
       if (closed) return
-      task = getDocument({ data, isEvalSupported: false })
+      task = openPdf(data)
       pdf.value = await task.promise
     } else if (ext === 'docx') {
       const bytes = new Uint8Array(await file.arrayBuffer())
@@ -102,15 +100,7 @@ function changePage(event: Event) {
     <div v-else class="sheet" :style="{width: zoom + '%'}">
       <canvas v-if="pdf" ref="canvas" :aria-label="file.name" />
       <img v-else-if="image" :src="image" :alt="file.name" @error="error = 'Не удалось открыть изображение.'" />
-      <article v-else>
-        <template v-for="(block,i) of pages[page-1]" :key="i">
-          <img v-if="'picture' in block" :src="block.picture" alt="Изображение документа" />
-          <table v-else-if="'rows' in block">
-            <tbody><tr v-for="(row,j) in block.rows" :key="j"><td v-for="(cell,k) in row" :key="k">{{ cell }}</td></tr></tbody>
-          </table>
-          <p v-else :class="{center:block.center, bold:block.bold}">{{ block.text }}</p>
-        </template>
-      </article>
+      <FileBlocks v-else :blocks="pages[page-1]" />
     </div>
   </div>
 </template>
@@ -127,12 +117,4 @@ input { width: 4rem; border: 1px solid #888; background: #242424; border-radius:
 .sheet { container-type: inline-size; margin: auto; background: white; color: black }
 img, canvas { display: block; width: 100% }
 article { font: 2.07cqw/1.26 'Times New Roman', serif; padding: 9% 9% 12% 13%; min-height: 141cqw; white-space: pre-wrap }
-article p { margin-bottom: 1.1em }
-article img { width:auto; max-width:100%; margin:.5em auto }
-article { overflow-wrap:anywhere }
-.center { text-align: center }
-.bold { font-weight: bold }
-td { border: 1px solid #333; padding: .35em }
-tr:nth-child(odd) { background: white }
-table { margin-bottom: 1em }
 </style>

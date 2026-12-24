@@ -2,13 +2,13 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Bell } from '@lucide/vue'
 import DropMenu from './DropMenu.vue'
-import { documents, allDocuments, type DocumentRow } from '../documents'
-import { myStep, fetchWorkflow } from '../workflow'
+import { documents, now, allDocuments, type DocumentRow } from '../documents'
+import { myStep, fetchWorkflow, owner, pending } from '../workflow'
 import { me, online, pages } from '../users'
 import { fromServer } from '../server'
 
 defineEmits<{open:[row:DocumentRow]}>()
-const now = ref(Date.now())
+now.value = Date.now()
 const timer = window.setInterval(() => { now.value = Date.now() }, 30000)
 const poll = online ? window.setInterval(() => {
   if (!document.hidden && !document.querySelector('dialog[open]')) void load()
@@ -33,14 +33,14 @@ async function load() {
       if (!known.has(item.id)) allDocuments.value.push(fromServer(item,account))
     }
     const queue = allDocuments.value.filter(row => ids.has(row.remoteId) || row.section === 'review' ||
-      (row.section === 'projects' && row.assignee_id !== account.id) || myStep(row))
+      row.section === 'projects' || myStep(row))
     async function worker() {
       while (queue.length && me.value === account) {
         const row = queue.pop()!
         const before = row.flow
         try {
           const flow = await fetchWorkflow(row)
-          if (row.flow === before) row.flow = flow
+          if (row.flow === before && !before?.draft) row.flow = flow
         } catch { failed.value = true }
       }
     }
@@ -51,6 +51,10 @@ async function load() {
 void load()
 const reminders = computed(() => documents.value.flatMap(row => {
   const step = myStep(row)
+  if (!step && owner(row) && row.flow) {
+    const late = pending(row.flow).filter(s => Date.parse(s.due_at) <= now.value)
+    if (late.length) return [{row,time:Date.parse(late[0].due_at),status:'Просрочено · без ответа: ' + late.length,urgent:true,late:true}]
+  }
   if (!step || !Number.isFinite(Date.parse(step.due_at))) return []
   const time = Date.parse(step.due_at)
   const left = time - now.value
@@ -61,9 +65,13 @@ const reminders = computed(() => documents.value.flatMap(row => {
 const first = computed(() => reminders.value[0])
 const urgent = computed(() => reminders.value.filter(r => r.urgent))
 const notice = ref<(typeof reminders.value)[number]>()
+let lastHour = Math.floor(now.value / 3600000)
 watch(urgent, (items, old = []) => {
   const changed = items.find(item => !old.some(r => r.row === item.row && r.status === item.status && r.time === item.time))
-  notice.value = changed ?? items.find(item => item.row === notice.value?.row)
+  const repeat = Math.floor(now.value / 3600000)
+  notice.value = changed ?? items.find(item => item.row === notice.value?.row) ??
+    (repeat !== lastHour ? items[0] : undefined)
+  lastHour = repeat
 },{immediate:true})
 const format = (time:number) => new Date(time).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})
 </script>

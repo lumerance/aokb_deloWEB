@@ -10,7 +10,7 @@ import Registration from './components/Registration.vue'
 import Reports from './components/Reports.vue'
 import Users from './components/Users.vue'
 import Login from './components/Login.vue'
-import { online, logout, me } from './users'
+import { online, logout, me, canCreateProject } from './users'
 import { allDocuments, canView, visibleSections, sections, type DocumentRow } from './documents'
 
 const route = ref(location.hash)
@@ -76,7 +76,7 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
     <button class="action" @click="signedOut = false">Вернуться на главную страницу</button>
   </div>
   <template v-else>
-    <AppHeader :page="page" @document="openCard" @open="prefs = [...visibleSections]; dialog = $event" />
+    <AppHeader :key="me?.id" :page="page" @document="openCard" @open="prefs = [...visibleSections]; dialog = $event" />
     <p v-if="notice" role="status" class="panel notice">{{ notice }} <button @click="notice=''">Закрыть</button></p>
     <Users v-if="page === 'users'" :key="me?.id" />
     <DocumentList v-else-if="lists.includes(page)" :path="path" @open="openCard" />
@@ -91,7 +91,7 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
 
   <template v-if="me">
   <DocumentCard v-if="current && canView(current)" :row="current" @close="current = undefined" @update="updateCard" />
-  <Registration v-else-if="dialog === 'project'" @close="dialog = null" @created="created" />
+  <Registration v-else-if="dialog === 'project' && canCreateProject" @close="dialog = null" @created="created" />
   <Modal v-else-if="dialog === 'settings'" title="Настройка главной страницы" @close="dialog = null">
     <div class="options">
       <label v-for="(label, name) in sections" :key="name">

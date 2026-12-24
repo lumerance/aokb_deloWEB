@@ -1,5 +1,5 @@
 import { allDocuments, kindOf, type DocumentRow } from './documents'
-import { pages, request, type Account } from './users'
+import { canCreateProject, me, pages, request, type Account } from './users'
 import { docUrl } from './workflow'
 
 export function fromServer(data: any, current: Account): DocumentRow {
@@ -8,7 +8,7 @@ export function fromServer(data: any, current: Account): DocumentRow {
     id: String(data.number || data.id), remoteId: data.id, revision: data.revision,
     group:data.group, kind:data.kind || kindOf(data.group), subject:data.subject ?? data.title ?? '',
     sender:data.sender, section:data.section, date:data.date, due:data.due,
-    assignee_id:data.assignee_id ?? (data.section === 'inbox' ? current.id : ''), resolution:data.resolution ?? '',
+    assignee_id:data.initiator_id ?? data.assignee_id ?? (data.section === 'inbox' ? current.id : ''), resolution:data.resolution ?? '',
     status:data.status ?? '', unread:Boolean(data.unread), files:[],
   }
 }
@@ -19,6 +19,7 @@ export async function loadDocuments(current: Account) {
 }
 
 export async function createDocument(row: DocumentRow, current: Account) {
+  if (!canCreateProject.value || current.id !== me.value?.id || current.id !== row.assignee_id) throw Error('Нет прав на создание проекта')
   const {group,subject,sender,date,due,section,assignee_id} = row
   const result = await request('/documents','POST',{group,subject,sender,date,due,section,assignee_id})
   const doc = result?.document ?? result

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { me, userName } from '../users'
+import { userName } from '../users'
 import { computed, ref, watch } from 'vue'
 import {
-  dateAt, documents, formatDate, includesText, inSection, matches, sections, statuses,
+  dateAt, documents, formatDate, includesText, inSection, inFilter, sections, statuses,
   type Section, type DocumentRow,
 } from '../documents'
 
@@ -33,13 +33,13 @@ const title = computed(() => {
 })
 function filterDoc(row: DocumentRow) {
   switch (page.value) {
-    case 'mine': return row.assignee_id === me.value?.id
+    case 'mine': return inSection(row,'projects')
     case 'quick': {
       const term = text.value.replace(/^№\s*/, '').trim()
       return !!term && [row.id, row.subject].some(value => includesText(value, term))
     }
     case 'day': return row.due === text.value
-    default: return inSection(row,section.value) && matches(row, filters.value?.[tab.value] ?? 'Все',section.value)
+    default: return inFilter(row,section.value,filters.value?.[tab.value] ?? 'Все')
   }
 }
 const rows = computed(() => documents.value.filter(filterDoc).sort((a, b) =>
@@ -82,7 +82,7 @@ function printList() { window.print() }
           </th>
           <th>Инициатор проекта</th>
           <th><button @click="sortBy('due')">{{ sort === 'due' ? desc ? '▼ ' : '▲ ' : '' }}План</button></th>
-          <th>Текст поручения</th>
+          <th>Статус / поручение</th>
         </tr>
       </thead>
       <tbody>
@@ -92,7 +92,7 @@ function printList() { window.print() }
           <td><button class="number">{{ row.id }}</button></td>
           <td>{{ formatDate(row.date) }}</td>
           <td class="subject">{{ row.subject }}</td><td>{{ userName(row.assignee_id) }}</td>
-          <td :class="{ overdue: row.due < dateAt() }">{{ formatDate(row.due) }}</td><td>{{ row.resolution }}</td>
+          <td :class="{ overdue: row.due < dateAt() }">{{ formatDate(row.due) }}</td><td>{{ row.section === 'inbox' ? row.resolution : row.status }}</td>
         </tr>
       </tbody>
     </table>

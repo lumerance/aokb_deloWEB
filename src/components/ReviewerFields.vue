@@ -1,22 +1,13 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
+import { participants } from '../workflow'
 import { activeUsers } from '../users'
 const deadline = defineModel<string>({required:true})
 const props = defineProps<{ list: {user_id:string}[]; date:string }>()
 function add() {
   props.list.push({user_id:''})
 }
-function participants() {
-  if (new Set(props.list.map(p => p.user_id)).size !== props.list.length) throw Error('Визирующие не должны повторяться')
-  if (!props.list.length) return []
-  if (!(Date.parse(deadline.value) > Date.now())) throw Error('Укажите будущий срок ознакомления')
-  const due_at = new Date(deadline.value).toISOString()
-  return props.list.map(p => {
-    if (!activeUsers.value.some(u => u.id === p.user_id)) throw Error('Выберите активных сотрудников')
-    return {user_id:p.user_id,due_at}
-  })
-}
-defineExpose({participants})
+defineExpose({participants:() => participants(props.list,deadline.value)})
 </script>
 <template>
   <div class="stage">

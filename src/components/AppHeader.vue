@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { online, me, activeUsers, accounts, writable } from '../users'
+import { online, me, activeUsers, accounts, canCreateProject } from '../users'
 import DropMenu from './DropMenu.vue'
 import type { DocumentRow } from '../documents'
 import Reminders from './Reminders.vue'
@@ -30,7 +30,7 @@ function search() {
     <div class="menu">
       <nav>
         <DropMenu label="Регистрация" hover>
-          <button :disabled="!writable" @click="$emit('open', 'project')">Проект документа</button>
+          <button :disabled="!canCreateProject" @click="$emit('open', 'project')">Проект документа</button>
           <a href="#/mine">Мои документы</a>
         </DropMenu>
         <a v-for="[key, label] in links" :key="key" :href="'#/' + key"

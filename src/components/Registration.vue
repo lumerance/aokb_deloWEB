@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import { dateAt, allDocuments, formatDate, type DocumentRow } from '../documents'
-import { activeUsers, me, assignable, online, errorText, userName } from '../users'
+import { me, canCreateProject, online, errorText, userName } from '../users'
 import { createDocument } from '../server'
 import { start } from '../workflow'
 import Modal from './Modal.vue'
@@ -14,7 +14,7 @@ const files = ref<File[]>([])
 const date = ref(dateAt())
 const subject = ref('')
 const deadline = ref(dateAt(7)+'T17:00')
-const assignee = ref(me.value!.id)
+const initiator = me.value!
 const extra = ref({access:'Только участники',composition:'',actual:'',note:''})
 const reviewers = ref<{user_id:string}[]>([])
 const fields = ref<InstanceType<typeof ReviewerFields>>()
@@ -23,15 +23,15 @@ const collapsed = ref(false)
 const error = ref('')
 const number = computed(() => online ? 'Авто' : 'П-' + (100 + allDocuments.value.length))
 async function create() {
-  if (busy.value) return
+  if (busy.value || !canCreateProject.value || me.value !== initiator || !subject.value.trim()) return
   busy.value = true
   error.value = ''
   try {
     const people = fields.value!.participants()
     const row: DocumentRow = {
-      assignee_id:assignee.value,id:number.value,restricted:true,kind:'Проекты',group:'Заявки',
-      date:date.value,due:deadline.value.slice(0,10),deadline:deadline.value,subject:subject.value,sender:userName(assignee.value),
-      files:files.value,details:extra.value,section:'projects',status:'Зарегистрирован',unread:true,resolution:'',
+      assignee_id:initiator.id,id:number.value,restricted:true,kind:'Проекты',group:'Заявки',
+      date:date.value,due:deadline.value.slice(0,10),deadline:deadline.value,subject:subject.value,sender:userName(initiator.id),
+      files:files.value,details:extra.value,section:'projects',status:'Черновик',unread:true,resolution:'',
     }
     const result = online ? await createDocument(row,me.value!) : row
     allDocuments.value.unshift(result)
@@ -65,9 +65,7 @@ async function create() {
             <label>Факт<input class="control" type="date" v-model="extra.actual" /></label>
           </div>
           <label class="line">Инициатор проекта
-            <select class="control" aria-label="Инициатор проекта" v-model="assignee" required :disabled="!assignable">
-              <option v-for="u in activeUsers" :key="u.id" :value="u.id">{{ u.full_name }} ({{ u.username }})</option>
-            </select>
+            <input class="control" aria-label="Инициатор проекта" readonly :value="initiator.full_name" />
           </label>
           <ReviewerFields ref="fields" :list="reviewers" v-model="deadline" :date="date"/>
           <label class="field">Содержание<textarea v-model.trim="subject" required maxlength="2000" rows="3" placeholder="Название проекта" /></label>
