@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
+import {recordEvent} from './audit'
 import AppHeader from './components/AppHeader.vue'
 import CalendarView from './components/CalendarView.vue'
 import Dashboard from './components/Dashboard.vue'
@@ -8,11 +9,16 @@ import DocumentList from './components/DocumentList.vue'
 import Modal from './components/Modal.vue'
 import Registration from './components/Registration.vue'
 import Reports from './components/Reports.vue'
+import Archive from './components/Archive.vue'
+import Types from './components/Types.vue'
+import Audit from './components/Audit.vue'
 import Users from './components/Users.vue'
 import Login from './components/Login.vue'
-import { online, logout, me, canCreateProject } from './users'
+import { admin, online, logout, me, canCreateProject } from './users'
 import { allDocuments, canView, visibleSections, sections, type DocumentRow } from './documents'
 
+const signedOut = ref(false)
+watch([me,signedOut], ([user,out])=>{if (user && !out) recordEvent('visit')},{immediate:true})
 const route = ref(location.hash)
 const path = computed(() => route.value.slice(2).split('/'))
 const page = computed(() => {
@@ -20,7 +26,6 @@ const page = computed(() => {
   return name === 'list' && !Object.hasOwn(sections, section) ? '' : name
 })
 const dialog = ref<'project' | 'settings' | 'exit' | null>(null)
-const signedOut = ref(false)
 const prefs = ref<string[]>([])
 const current = ref<DocumentRow>()
 const notice = ref('')
@@ -52,6 +57,7 @@ function updateRoute() {
 function openCard(row: DocumentRow) {
   dialog.value = null
   current.value = canView(row) ? row : undefined
+  if (current.value) recordEvent('view')
 }
 function updateCard(row: DocumentRow) {
   if (current.value) Object.assign(current.value, row)
@@ -61,7 +67,7 @@ function exit() {
   if (online) {
     allDocuments.value = []
     void logout().catch(() => {})
-  } else signedOut.value = true
+  } else { recordEvent('logout'); signedOut.value = true }
   location.hash = '/'
 }
 window.addEventListener('hashchange', updateRoute)
@@ -79,6 +85,9 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
     <AppHeader :key="me?.id" :page="page" @document="openCard" @open="prefs = [...visibleSections]; dialog = $event" />
     <p v-if="notice" role="status" class="panel notice">{{ notice }} <button @click="notice=''">Закрыть</button></p>
     <Users v-if="page === 'users'" :key="me?.id" />
+    <Archive v-else-if="page === 'archive'" :key="me?.id" @open="openCard"/>
+    <Types v-else-if="admin && page === 'types'" :key="me?.id"/>
+    <Audit v-else-if="admin && (page === 'audit' || page === 'activity')" :key="page+me?.id" :activity="page==='activity'"/>
     <DocumentList v-else-if="lists.includes(page)" :path="path" @open="openCard" />
     <CalendarView v-else-if="page === 'calendar'" />
     <Reports v-else-if="page === 'reports'" :report="path[1]" />

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, onMounted } from 'vue'
 import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import { dateAt, allDocuments, formatDate, type DocumentRow } from '../documents'
 import { me, canCreateProject, online, errorText, userName } from '../users'
 import { createDocument, updateDocument } from '../server'
 import { accepted, owner, participants, start, stepName, timestamp, syncWorkflow } from '../workflow'
 import { saveFiles } from '../attachments'
+import { listGroups, type Group } from '../catalog'
+import { recordEvent } from '../audit'
 import { fileSize } from '../files'
 import Modal from './Modal.vue'
 import Attachments from './Attachments.vue'
@@ -35,11 +37,34 @@ const leaving = ref(false)
 const error = ref('')
 const progress = ref('')
 const retry = ref<'save'|'send'>()
-const number = computed(() => saved.value?.id ?? (online ? 'Авто' : 'П-' + (100 + allDocuments.value.length)))
-const version = (props.row?.previous?.length ?? 0)+1
+const groups = ref<Group[]>([])
+const group = ref(props.row?.group ?? '')
+const initialGroup = ref(group.value)
+const catalogBusy = ref(false)
+const catalogError = ref('')
+async function loadTypes() {
+  if (props.row) return
+  catalogBusy.value=true
+  catalogError.value=''
+  try {
+    groups.value=await listGroups()
+    group.value=groups.value.find(t=>t.name==='Заявки')?.name ?? groups.value[0]?.name ?? ''
+    initialGroup.value=group.value
+    if (!group.value) catalogError.value='Нет доступных типов. Уточните права регистрации у администратора.'
+  } catch(e) { catalogError.value='Не удалось загрузить типы документов. '+errorText(e) }
+  finally { catalogBusy.value=false }
+}
+onMounted(loadTypes)
+const number = computed(() => {
+  if (saved.value) return saved.value.id
+  const type=groups.value.find(t=>t.name===group.value)
+  if (online || !type) return 'Авто'
+  return type.number_format.replaceAll('{prefix}',type.prefix).replaceAll('{counter}',String(100+allDocuments.value.length)).replaceAll('{year}',date.value.slice(0,4))
+})
+const version = props.row?.versionNumber ?? (props.row?.previous?.length ?? 0)+1
 const values = () => JSON.stringify([subject.value,description.value,note.value,date.value,deadline.value,reviewers.value])
 const initialValues = values()
-const dirty = computed(() => initialValues !== values() || files.value.length !== initialFiles.length ||
+const dirty = computed(() => group.value !== initialGroup.value || initialValues !== values() || files.value.length !== initialFiles.length ||
   files.value.some((f,i) => f !== initialFiles[i]))
 const total = computed(() => fileSize(files.value.reduce((sum,f) => sum + f.size,0)))
 
@@ -51,6 +76,7 @@ function close() {
 function validate(send:boolean) {
   if (me.value !== initiator || (saved.value ? !owner(saved.value) || saved.value.flow?.closed ||
     (saved.value.flow && !saved.value.flow.draft) : !canCreateProject.value)) throw Error('Редактирование недоступно')
+  if (!group.value) throw Error('Выберите тип документа')
   if (!subject.value.trim()) throw Error('Укажите название проекта')
   if (!date.value) throw Error('Укажите дату проекта')
   if (!send) return []
@@ -80,12 +106,13 @@ async function submit(send:boolean) {
     }
     if (!saved.value) {
       const row:DocumentRow = {...changes,assignee_id:initiator.id,id:number.value,restricted:true,kind:'Проекты',
-        group:'Заявки',sender:initiator.full_name,files:[],section:'projects',status:'Черновик',unread:true,resolution:''}
+        group:group.value,sender:initiator.full_name,files:[],section:'projects',status:'Черновик',unread:true,resolution:''}
       progress.value = 'Создание проекта…'
       const result = online ? await createDocument(row,initiator) : row
       if (me.value !== initiator) return
       allDocuments.value.unshift(result)
       saved.value = allDocuments.value[0]
+      recordEvent('create')
     }
     const row = saved.value
     if (online) {
@@ -97,12 +124,16 @@ async function submit(send:boolean) {
       Object.assign(row,changes)
       await saveFiles(row,files.value,message => progress.value = message)
     } else Object.assign(row,changes,{files:[...files.value]})
+    if (!online) for (const file of files.value) {
+      if (!initialFiles.includes(file)) recordEvent('upload',file.size)
+    }
     if (send) {
       // The deadline or user state may change during long uploads.
       validate(true)
       progress.value = 'Отправка на согласование…'
       await start(row,people)
       row.draftReviewers = undefined
+      recordEvent('submit')
     }
     emit('created',row)
   } catch (e) {
@@ -131,9 +162,14 @@ async function submit(send:boolean) {
         </div>
         <p v-if="progress" role="status">{{ progress }}</p>
         <form @submit.prevent="check">
+          <p v-if="catalogError" role="alert">{{ catalogError }} <button type="button" class="action" @click="loadTypes">Повторить</button></p>
           <fieldset :disabled="busy">
             <div class="meta">
-              <label>Тип документа<select class="control"><option>{{ row?.group || 'Заявки' }}</option></select></label>
+              <label>Тип документа<select class="control" v-model="group" :disabled="!!saved || catalogBusy">
+                <option v-if="saved">{{saved.group}}</option>
+                <option v-else-if="catalogBusy" value="">Загрузка…</option>
+                <option v-else v-for="type in groups" :key="type.name">{{type.name}}</option>
+              </select></label>
               <label>Дата проекта<input class="control" type="date" v-model="date" :readonly="!!saved" /></label>
             </div>
             <label class="line">Инициатор проекта

@@ -4,11 +4,14 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { openPdf } from '../pdf'
 import FileBlocks from './FileBlocks.vue'
 import { ChevronLeft, ChevronRight, Minus, Plus, Maximize, Download } from '@lucide/vue'
-import { download, extension, readWord } from '../files'
+import {previewFile, previews} from '../attachments'
+import { download, extension, readWord, officeFormats, readOffice } from '../files'
 
 const props = defineProps<{ file: File }>()
 const file = props.file
-const ext = extension(file)
+const meta = previews.get(file)
+const simplified = ref(false)
+const warning = ref('')
 const pdf = shallowRef<PDFDocumentProxy>()
 const pages = shallowRef<ReturnType<typeof readWord>>([])
 const count = computed(() => pdf.value?.numPages || pages.value.length || 1)
@@ -23,27 +26,42 @@ const viewer = ref<HTMLElement>()
 let task: ReturnType<typeof openPdf> | undefined
 let closed = false
 
-onMounted(async () => {
+async function load() {
+  error.value=''
+  loading.value=true
+  let source=file
+  try {
+    source=await previewFile(file)
+  } catch {
+    warning.value='Серверная копия недоступна.'
+  }
+  const ext=extension(source)
+  simplified.value=officeFormats.includes(ext)
   try {
     if (ext === 'pdf') {
-      const data = await file.arrayBuffer()
+      const data = await source.arrayBuffer()
       if (closed) return
       task = openPdf(data)
       pdf.value = await task.promise
     } else if (ext === 'docx') {
       const bytes = new Uint8Array(await file.arrayBuffer())
       if (!closed) pages.value = readWord(bytes,wordUrls)
+    } else if (officeFormats.includes(ext)) {
+      pages.value=readOffice(new Uint8Array(await file.arrayBuffer()),ext)
     } else if (['txt', 'csv', 'md'].includes(ext)) {
       pages.value = [[{ text: await file.text(), center: false, bold: false }]]
     } else if (['png','jpg','jpeg','gif','webp','bmp'].includes(ext)) {
       image.value = URL.createObjectURL(file)
     } else {
-      error.value = 'Предпросмотр этого формата недоступен.'
+      error.value = ['pending','processing'].includes(meta?.state ?? '') ? 'Копия для просмотра ещё готовится. Откройте карточку позже.' :
+        meta?.state==='failed' ? 'Не удалось подготовить копию для просмотра.' :
+        'Для этого формата требуется серверная копия в PDF.'
     }
   } catch {
     error.value = 'Не удалось прочитать файл. Проверьте формат и защиту документа.'
   } finally { loading.value = false }
-})
+}
+onMounted(load)
 watch([pdf, page, zoom], async ([doc, number, scale], _, cleanup) => {
   if (!doc) return
   let cancelled = false
@@ -96,8 +114,10 @@ function changePage(event: Event) {
   </div>
   <div ref="viewer" class="viewer">
     <p v-if="loading">Загрузка…</p>
-    <p v-else-if="error">{{ error }} <button @click="download(file)">Скачать файл</button></p>
+    <p v-else-if="error">{{ warning }} {{ error }}
+      <button v-if="meta?.path" @click="load">Повторить</button> <button @click="download(file)">Скачать файл</button></p>
     <div v-else class="sheet" :style="{width: zoom + '%'}">
+      <p v-if="simplified || warning" class="notice">{{ warning }} {{ simplified?'Упрощённый просмотр текста и таблиц. Для сверки скачайте оригинал.':'' }}</p>
       <canvas v-if="pdf" ref="canvas" :aria-label="file.name" />
       <img v-else-if="image" :src="image" :alt="file.name" @error="error = 'Не удалось открыть изображение.'" />
       <FileBlocks v-else :blocks="pages[page-1]" />
@@ -106,6 +126,7 @@ function changePage(event: Event) {
 </template>
 
 <style scoped>
+.notice { padding:.55rem; background:var(--selection); font-size:.9rem }
 .tools { background: #101013; color: white; display: flex; align-items: center; justify-content: space-around; height: 2.95rem; flex: none }
 .tools button { padding: .36rem; display: flex }
 .tools button:hover { background: #444 }

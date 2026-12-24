@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 export const roles = { admin: 'Администратор', clerk: 'Делопроизводитель', user: 'Пользователь', viewer: 'Наблюдатель' }
 export type Role = keyof typeof roles
 export interface UserOption { id: string; username: string; full_name: string; position?: string; department?: string; active?:boolean }
-export interface Account extends UserOption { role: Role; active: boolean }
+export interface Account extends UserOption { role: Role; active: boolean; allowedGroups?:string[] }
 export type NewUser = Omit<Account, 'id' | 'active'> & { password: string }
 
 const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '')
@@ -35,18 +35,28 @@ export const userName = (id: string) => activeUsers.value.find(u => u.id === id)
   ?? accounts.value.find(u => u.id === id)?.full_name ?? 'Недоступный пользователь'
 export const errorText = (e: unknown) => e instanceof Error ? e.message : 'Не удалось сохранить данные'
 let token = ''
+let session = 0
+
+export class ApiError extends Error {
+  constructor(public status:number, message:string) { super(message) }
+}
+export function accessLost(error:unknown) {
+  return error instanceof ApiError && (error.status === 403 || error.status === 404)
+}
 
 export async function request(path: string, method = 'GET', body?: unknown) {
   if (!base) throw Error('Адрес API не задан')
+  const started = session
   const headers = new Headers()
   if (token) headers.set('Authorization', 'Bearer ' + token)
   if (body !== undefined) headers.set('Content-Type', 'application/json')
   const res = await fetch(base + path, { method, headers, body: JSON.stringify(body), cache: 'no-store' })
   const data = await res.json().catch(() => null)
+  if (started !== session) throw Error('Сеанс завершён')
   if (!res.ok) {
     if (res.status === 401) clearSession()
     const detail = typeof data?.detail === 'string' ? data.detail : null
-    throw Error(detail || ({401:'Войдите в систему заново',403:'Недостаточно прав',409:'Данные изменились. Обновите список.',422:'Проверьте заполненные поля'} as Record<number,string>)[res.status] || 'Ошибка API ' + res.status)
+    throw new ApiError(res.status,detail || ({401:'Войдите в систему заново',403:'Недостаточно прав',404:'Запись недоступна',409:'Данные изменились. Обновите список.',413:'Файл слишком большой',422:'Проверьте заполненные поля'} as Record<number,string>)[res.status] || 'Ошибка API ' + res.status)
   }
   return data
 }
@@ -73,6 +83,7 @@ export async function pages(path: string, key: string, params: Record<string,str
 }
 
 export function clearSession() {
+  session++
   token = ''
   me.value = undefined
   accounts.value = []
@@ -100,7 +111,7 @@ export async function refreshUsers() {
 }
 
 export const storageWarning = ref('')
-function persist() {
+export function persist() {
   try { localStorage.setItem(demoKey, JSON.stringify(accounts.value)) }
   catch { storageWarning.value = 'Справочник доступен только до закрытия страницы.' }
 }
@@ -109,9 +120,10 @@ export async function createUser(input: NewUser) {
   const {username, full_name, role} = input
   if (accounts.value.some(u => u.username.toLowerCase() === username.toLowerCase())) throw Error('Этот логин уже занят')
   if (online) {
-    await request('/admin/users','POST',input)
+    await request('/admin/users','POST',{username,full_name,role,password:input.password})
   } else {
-    accounts.value.push({id: 'demo-' + (accounts.value.length + 1), username, full_name, role, active:true})
+    const id = 'demo-' + Date.now()
+    accounts.value.push({id, username, full_name, role, active:true,position:input.position,department:input.department})
     persist()
   }
 }
@@ -125,7 +137,9 @@ export async function updateUser(user: Account, changes: Partial<Pick<Account,'a
 }
 
 export async function fetchAttachment(path:string) {
+  const started = session
   const response = await fetch(base + path,{headers:{Authorization:'Bearer '+token},cache:'no-store'})
+  if (started !== session) throw Error('Сеанс завершён')
   if (response.status === 401) clearSession()
   if (!response.ok) throw Error('Ошибка скачивания файла ('+response.status+')')
   return response.blob()
@@ -135,6 +149,7 @@ export function uploadAttachment(path:string,file:File,progress:(percent:number)
   const body = new FormData()
   body.append('file',file)
   return new Promise((resolve,reject) => {
+    const started = session
     const xhr = new XMLHttpRequest()
     xhr.open('POST',base + path)
     xhr.setRequestHeader('Authorization','Bearer '+token)
@@ -145,6 +160,7 @@ export function uploadAttachment(path:string,file:File,progress:(percent:number)
     }
     xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(Error('Не получен ответ при загрузке «'+file.name+'».'))
     xhr.onload = () => {
+      if (started !== session) return reject(Error('Сеанс завершён'))
       if (xhr.status === 401) clearSession()
       if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response)
       else reject(Error(xhr.status === 409 ? 'Проект изменился. Откройте его заново.' :

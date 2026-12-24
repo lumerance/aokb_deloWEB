@@ -121,3 +121,70 @@ export function readWord(bytes: Uint8Array, urls: string[]): Block[][] {
   if (!pages[0].length) throw Error()
   return pages.filter(page => page.length)
 }
+
+// A read-only structural preview. Only local XML is parsed. Formulas use the
+// last saved value, without executing workbook code or following references.
+export const officeFormats = ['xlsx','pptx','odt','ods','odp']
+export function readOffice(bytes:Uint8Array, ext:string):Block[][] {
+  let remaining=32_000_000
+  const files=unzipSync(bytes,{filter:f=>{
+    if (!/^(content|xl\/(sharedStrings|workbook|worksheets\/sheet\d+)|ppt\/slides\/slide\d+)\.xml$/.test(f.name)) return false
+    remaining-=f.originalSize
+    if (remaining<0) throw Error()
+    return true
+  }})
+  const parts=(prefix:string)=>Object.keys(files).filter(p=>p.startsWith(prefix)).sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))
+  const line=(text:string,bold=false)=>({text,bold,center:false})
+  const strings=(el:Element)=>elements(el,'t').map(t=>t.textContent).join('')
+  let cells=0
+  const pages:Block[][]=[]
+  if (ext==='xlsx') {
+    const shared=files['xl/sharedStrings.xml'] ? elements(xmlDoc(files['xl/sharedStrings.xml']),'si').map(strings) : []
+    const names=files['xl/workbook.xml'] ? elements(xmlDoc(files['xl/workbook.xml']),'sheet').map(s=>attr(s,'name')) : []
+    for (const [i,path] of parts('xl/worksheets/').entries()) {
+      const rows=elements(xmlDoc(files[path]),'row').map(row=>{
+        const values:string[]=[]
+        for (const c of elements(row,'c')) {
+          const ref=attr(c,'r')?.match(/^[A-Z]+/)?.[0]
+          const col=ref ? [...ref].reduce((n,ch)=>n*26+ch.charCodeAt(0)-64,0)-1 : values.length
+          if (col>=512) throw Error()
+          while (values.length<col) values.push('')
+          const value=elements(c,'v')[0]?.textContent ?? ''
+          const type=attr(c,'t')
+          values[col]=type==='s' ? shared[Number(value)] ?? '' : type==='inlineStr' ? strings(c) :
+            type==='b' ? (value==='1'?'Да':'Нет') : value || (elements(c,'f').length?'Нет рассчитанного значения':'')
+        }
+        cells+=values.length
+        if (cells>50000) throw Error()
+        return values
+      }).filter(r=>r.length)
+      pages.push([line(names[i] ?? 'Лист '+(i+1),true),{rows}])
+    }
+  } else if (ext==='pptx') {
+    for (const [i,path] of parts('ppt/slides/').entries()) {
+      const lines=elements(xmlDoc(files[path]),'p').map(strings).filter(Boolean)
+      if (!lines.length) throw Error()
+      pages.push([line('Слайд '+(i+1),true),...lines.map(t=>line(t))])
+    }
+  } else if (files['content.xml']) {
+    const doc=xmlDoc(files['content.xml'])
+    const sections=elements(doc,ext==='ods'?'table':ext==='odp'?'page':'text')
+    for (const section of sections) {
+      if (ext==='ods') {
+        const rows=elements(section,'table-row').map(r=>{
+          const values=elements(r,'table-cell').map(c=>c.textContent ?? '')
+          cells+=values.length
+          if (cells>50000) throw Error()
+          return values
+        })
+        pages.push([line(attr(section,'name')||'Лист',true),{rows}])
+      } else {
+        const lines=elements(section,'*').filter(el=>['h','p'].includes(el.localName))
+          .map(el=>line(el.textContent??'',el.localName==='h'))
+        if (lines.length) pages.push(lines)
+      }
+    }
+  }
+  if (!pages.length) throw Error()
+  return pages
+}

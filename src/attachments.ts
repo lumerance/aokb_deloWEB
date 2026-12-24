@@ -2,7 +2,19 @@ import type { DocumentRow } from './documents'
 import { fetchAttachment, request, uploadAttachment } from './users'
 import { docUrl, owner } from './workflow'
 
-interface Attachment { id:string; filename:string }
+interface Attachment { id:string; filename:string; previewId?:string; state?:string }
+interface Preview { path?:string; state?:string; pdf?:File }
+export const previews = new WeakMap<File,Preview>()
+export async function previewFile(file:File) {
+  const preview=previews.get(file)
+  if (!preview?.path) return file
+  if (!preview.pdf) {
+    const data=await fetchAttachment(preview.path)
+    if (!(await data.slice(0,5).text()).startsWith('%PDF-')) throw Error('Некорректная копия для просмотра')
+    preview.pdf=new File([data],'preview.pdf',{type:'application/pdf'})
+  }
+  return preview.pdf
+}
 // File identity is local to one version. A copied file may have a different server ID.
 const ids = new WeakMap<File,string>()
 const endpoint = (row:DocumentRow) => docUrl(row)+'/attachments'
@@ -14,7 +26,7 @@ function metadata(data:any): Attachment[] | undefined {
     const id = item.id ?? item.attachment_id
     const filename = item.filename ?? item.name
     if (!id || !filename) throw Error('Не удалось определить вложения проекта')
-    return {id:String(id),filename}
+    return {id:String(id),filename,previewId:item.preview_attachment_id,state:item.preview_status}
   })
 }
 
@@ -23,12 +35,14 @@ export async function readFiles(row:DocumentRow,detail:any) {
   if (!list) return
   if (row.flow?.draft && !list.length && row.files.every(file => !ids.has(file))) return
   const files:File[] = []
-  for (const {id,filename} of list) {
-    const existing = row.files.find(f => ids.get(f) === id)
-    if (existing) { files.push(existing); continue }
-    const blob = await fetchAttachment(endpoint(row)+'/'+encodeURIComponent(id))
-    const file = new File([blob],filename,{type:blob.type})
-    ids.set(file,id)
+  for (const {id,filename,previewId,state} of list) {
+    let file = row.files.find(f => ids.get(f) === id)
+    if (!file) {
+      const blob = await fetchAttachment(endpoint(row)+'/'+encodeURIComponent(id))
+      file = new File([blob],filename,{type:blob.type})
+      ids.set(file,id)
+    }
+    previews.set(file,{state,path:previewId ? endpoint(row)+'/'+encodeURIComponent(previewId) : undefined})
     files.push(file)
   }
   row.files = files

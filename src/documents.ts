@@ -44,6 +44,7 @@ export interface DocumentRow {
   warning?: string
   remoteId?: string
   revision?: number
+  versionNumber?: number
   assignee_id: string
   flow?: Workflow
   id: string
@@ -58,7 +59,7 @@ export interface DocumentRow {
   unread: boolean
   status: string
   files: File[]
-  previous?: Pick<DocumentRow,'files'|'flow'|'status'|'due'|'deadline'|'subject'|'details'|'date'>[]
+  previous?: Pick<DocumentRow,'files'|'flow'|'status'|'due'|'deadline'|'subject'|'details'|'date'|'versionNumber'>[]
   draftReviewers?: string[]
   details?: {description:string; note:string}
   original?: boolean
@@ -98,11 +99,13 @@ export function canView(row: DocumentRow) {
 }
 
 // During revision reviewers can still open the last submitted file set.
-export const documents = computed(() => allDocuments.value.filter(canView).flatMap(row => {
-  if (!row.flow?.draft || row.assignee_id === me.value?.id) return [row]
+export function visibleDocument(row:DocumentRow) {
+  if (!canView(row)) return
+  if ((!row.flow?.draft && row.status !== 'Черновик') || row.assignee_id === me.value?.id) return row
   const last = row.previous?.at(-1)
-  return last ? [{...row,...last,previous:row.previous!.slice(0,-1)}] : []
-}))
+  if (last) return {...row,...last,previous:row.previous!.slice(0,-1),versionNumber:last.versionNumber ?? row.previous!.length}
+}
+export const documents = computed(() => allDocuments.value.map(visibleDocument).filter((r):r is DocumentRow => !!r))
 
 export function matches(row: DocumentRow, status: string, section?: string) {
   const review = section === 'review' && myStep(row)

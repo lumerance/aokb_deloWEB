@@ -18,6 +18,10 @@ test('API загружает комплект по ревизиям и повт�
     if (path !== '/auth/login') expect(req.headers().authorization).toBe('Bearer test')
     if (path === '/auth/login') return route.fulfill({json:{access_token:'test'}})
     if (path === '/auth/me') return route.fulfill({json:users[0]})
+    if (path === '/catalog') {
+      expect(url.searchParams.get('purpose')).toBe('projects')
+      return route.fulfill({json:{groups:['Заявки']}})
+    }
     if (path === '/users') return route.fulfill({json:users})
     if (path === '/documents') {
       if (method === 'GET') return route.fulfill({json:doc && !url.searchParams.has('section') ? [doc] : []})

@@ -2,10 +2,12 @@
 import { computed, ref, onMounted } from 'vue'
 import { ChevronRight, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import { canView, formatDate, type DocumentRow } from '../documents'
+import {recordEvent} from '../audit'
+import Versions from './Versions.vue'
 import Registration from './Registration.vue'
 import { readFiles } from '../attachments'
 import ApprovalSheet from './ApprovalSheet.vue'
-import { errorText, me, online, userName, writable } from '../users'
+import { ApiError, accessLost, errorText, me, online, userName, writable } from '../users'
 import { syncWorkflow, markViewed, canRevise, createVersion, editableStep, accepted, approved, stepName, owner } from '../workflow'
 import { updateDocument } from '../server'
 import PrintProject from './PrintProject.vue'
@@ -42,20 +44,32 @@ async function refresh() {
     }
     loading.value = false
     await markViewed(props.row)
-  } catch (e) { error.value = errorText(e) }
+  } catch (e) {
+    if (accessLost(e)) emit('close')
+    else error.value = errorText(e)
+  }
+}
+function conflict() {
+  loading.value=true
+  error.value='Данные изменились. Обновите карточку и проверьте версию перед повторным решением.'
 }
 onMounted(refresh)
 const history = computed(() => props.row.previous ?? [])
 const version = ref(history.value.length)
-const current = computed(() => version.value === history.value.length)
-const displayed = computed(() => current.value ? props.row : {...props.row,...history.value[version.value]})
+const versionsOpen=ref(false)
+const snapshot=ref<DocumentRow>()
+const current = computed(() => !snapshot.value && version.value === history.value.length)
+const displayed = computed(() => snapshot.value ?? (current.value ? props.row : {...props.row,...history.value[version.value]}))
+const number = computed(()=>displayed.value.versionNumber ?? version.value+1)
 const locked = computed(() => loading.value || saving.value || voting.value)
 const canEditFiles = computed(() => current.value && !locked.value && (type.value === 'РК' ? writable.value :
   owner(props.row) && (!props.row.flow || props.row.flow.draft) && !props.row.flow?.closed))
 const canIssue = computed(() => current.value && canRevise(props.row))
 const carried = computed(() => props.row.flow?.steps.filter(accepted) ?? [])
 const required = computed(() => props.row.flow?.steps.filter(s => !accepted(s)) ?? [])
-function patch(fields: Partial<DocumentRow>) { emit('update', { ...props.row, ...fields }) }
+function patch(fields: Partial<DocumentRow>) {
+  for (const file of fields.files ?? []) if (!props.row.files.includes(file)) recordEvent('upload',file.size)
+  emit('update', { ...props.row, ...fields }) }
 function show(name: string) { tab.value = name; editing.value = false; collapsed.value = false }
 async function save() {
   saving.value = true
@@ -77,14 +91,19 @@ async function newVersion() {
     version.value = history.value.length
     show('Краткие сведения')
     if (online) await refresh()
-  } catch (e) { error.value = errorText(e) }
+  } catch (e) {
+    if (e instanceof ApiError && e.status===409) {
+      await refresh()
+      if (!error.value) error.value='Данные изменились. Новая версия не создана. Карточка обновлена.'
+    } else error.value = errorText(e)
+  }
   finally { saving.value = false; confirming.value = false }
 }
 </script>
 
 <template>
   <Registration v-if="editingDraft" :row="row" @close="editingDraft=false" @created="savedDraft" />
-  <Modal v-else :badge="type === 'РКПД' ? 'П' : row.kind[0]" :title="type + ' № ' + row.id + ' от ' + formatDate(row.date) + ' (' + row.group + ')'" @close="!saving && !voting && $emit('close')">
+  <Modal v-else :badge="type === 'РКПД' ? 'П' : row.kind[0]" :title="type + ' № ' + row.id + ' от ' + formatDate(displayed.date) + ' (' + displayed.group + ')'" @close="!saving && !voting && $emit('close')">
     <div class="card" :class="{ collapsed }">
       <div class="ribbon">
         <button class="toggle" title="Переключить панель сведений" @click="collapsed = !collapsed">
@@ -95,7 +114,8 @@ async function newVersion() {
         <button v-if="canIssue" :disabled="locked" @click="confirming=true">Новая версия</button>
         <button @click="show('Визы')">Лист согласования</button>
         <button v-if="type === 'РКПД' && canEditFiles" @click="editingDraft=true">Изменить черновик</button>
-        <PrintProject v-if="approved(displayed.flow) && !locked" :row="displayed" :version="version+1" />
+        <button v-if="type==='РКПД'" :disabled="locked" @click="versionsOpen=true">История проекта</button>
+        <PrintProject v-if="approved(displayed.flow) && !locked" :row="displayed" :version="number" />
       </div>
       <aside>
         <button :disabled="voting" v-for="name in tabs" :key="name" :class="{ active: tab === name && !collapsed }" @click="show(name)">
@@ -119,39 +139,41 @@ async function newVersion() {
         <template v-else>
           <template v-if="tab === 'Основные' || tab === 'Краткие сведения'">
             <span class="status" :class="{approved:approved(displayed.flow)}">{{ displayed.status === 'Новые' || !displayed.status ? (displayed.flow ? 'На согласовании' : 'Зарегистрирован') : displayed.status }}</span>
-            <p>Рег. №: <b>{{ row.id }}</b>　 От: {{ formatDate(row.date) }}　　 План: {{ formatDate(displayed.due) }}</p>
+            <p>Рег. №: <b>{{ row.id }}</b>　 От: {{ formatDate(displayed.date) }}　　 План: {{ formatDate(displayed.due) }}</p>
             <p>
-              <label>Версия: <select v-model="version" :disabled="locked"><option v-for="n in history.length+1" :key="n" :value="n-1">{{ n }}</option></select></label>
+              <template v-if="snapshot">Версия {{ number }} <button class="action" @click="snapshot=undefined; version=history.length">К текущей версии</button></template>
+              <label v-else>Версия: <select v-model="version" :disabled="locked"><option v-for="n in history.length+1" :key="n" :value="n-1">{{ n===history.length+1 ? row.versionNumber ?? n : history[n-1]?.versionNumber ?? n }}</option></select></label>
               <span v-if="!current || displayed.flow?.closed"> · Закрытая версия</span>
             </p>
             <div v-if="tab === 'Краткие сведения'" class="line"><span>Инициатор проекта</span><br /><b>{{ userName(row.assignee_id) }}</b></div>
             <p class="line"><span>Название:</span> {{ displayed.subject }}</p>
             <p v-if="displayed.details?.description" class="line multiline"><span>Содержание:</span> {{ displayed.details.description }}</p>
             <p v-if="displayed.details?.note" class="line multiline"><span>Примечание</span> {{ displayed.details.note }}</p>
-            <p v-if="tab === 'Основные'"><span>Группа документов:</span> {{ row.group }}</p>
+            <p v-if="tab === 'Основные'"><span>Группа документов:</span> {{ displayed.group }}</p>
           </template>
           <ApprovalSheet v-if="tab === 'Визы' || (tab === 'Краткие сведения' && row.section !== 'inbox')"
-                         :key="version" :row="displayed" :compact="tab !== 'Визы'" :readonly="!current || loading || saving" @busy="voting=$event"
+                         :key="number" :row="displayed" :compact="tab !== 'Визы'" :readonly="!current || loading || saving" @busy="voting=$event" @conflict="conflict"
                          @open="show('Визы')" @edit="editingDraft=true" />
           <template v-if="tab === 'Поручения' || (tab === 'Краткие сведения' && row.section === 'inbox')">
-            <article v-if="row.resolution">
+            <article v-if="displayed.resolution">
               <h3>РУКОВОДСТВО<br />ГЕНЕРАЛЬНЫЙ ДИРЕКТОР</h3>
-              <p>{{ userName(row.assignee_id) }} (Отв.)</p><p>{{ row.resolution }}</p>
+              <p>{{ userName(row.assignee_id) }} (Отв.)</p><p>{{ displayed.resolution }}</p>
               <p>Срок: <b>{{ formatDate(displayed.due) }}</b></p>
-              <p class="plan"><b>{{ row.author || me?.full_name }}</b></p>
+              <p class="plan"><b>{{ displayed.author || me?.full_name }}</b></p>
             </article>
             <p v-else>Нет поручений</p>
           </template>
         </template>
       </div>
-      <Attachments :key="version" :type="type" :files="displayed.files" :readonly="!canEditFiles || online" @change="canEditFiles && !online && patch({ files: $event })" />
+      <Attachments :key="number" :type="type" :files="displayed.files" :readonly="!canEditFiles || online" @change="canEditFiles && !online && patch({ files: $event })" />
     </div>
+    <Versions v-if="versionsOpen" :row="row" @close="versionsOpen=false" @select="snapshot=$event; versionsOpen=false; show('Краткие сведения')"/>
     <Modal v-if="confirming" title="Создание новой версии" @close="!saving && (confirming=false)">
       <div class="confirm">
-        <p>Версия {{ version+1 }} станет доступна только для чтения. Файлы будут скопированы в черновик версии {{ version+2 }}.</p>
+        <p>Версия {{ number }} станет доступна только для чтения. Файлы будут скопированы в черновик версии {{ number+1 }}.</p>
         <h4>Сохранятся согласия</h4>
         <p v-if="!carried.length">Пока никто не согласовал</p>
-        <p v-for="step in carried" :key="step.user_id">{{ stepName(step) }} · версия {{ step.source_version_number ?? version+1 }}</p>
+        <p v-for="step in carried" :key="step.user_id">{{ stepName(step) }} · версия {{ step.source_version_number ?? number }}</p>
         <h4>Получат задание после отправки</h4>
         <p v-for="step in required" :key="step.user_id">{{ stepName(step) }} · {{ step.decision ? 'отказ' : 'нет ответа' }}</p>
         <div class="actions">

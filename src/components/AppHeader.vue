@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { online, me, activeUsers, accounts, canCreateProject } from '../users'
+import { admin, online, me, activeUsers, accounts, canCreateProject } from '../users'
 import DropMenu from './DropMenu.vue'
 import type { DocumentRow } from '../documents'
 import Reminders from './Reminders.vue'
@@ -10,7 +10,7 @@ defineProps<{ page: string }>()
 defineEmits<{ open: [dialog: 'project' | 'settings' | 'exit']; document: [row:DocumentRow] }>()
 
 const links = [
-  ['calendar', 'Календарь'], ['reports', 'Отчеты'],
+  ['archive','Архив'], ['calendar', 'Календарь'], ['reports', 'Отчеты'],
 ]
 const query = ref('')
 function search() {
@@ -56,6 +56,11 @@ function search() {
         <template #trigger><Settings /></template>
         <button @click="$emit('open','settings')">Настройка главной страницы</button>
         <a href="#/users">Пользователи</a>
+        <template v-if="admin">
+          <a href="#/types">Типы документов</a>
+          <a href="#/audit">Журнал действий</a>
+          <a href="#/activity">Посещения и загрузки</a>
+        </template>
       </DropMenu>
       <button @click="$emit('open', 'exit')">Выход</button>
     </div>

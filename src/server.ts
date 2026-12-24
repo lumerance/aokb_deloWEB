@@ -6,9 +6,11 @@ export function fromServer(data: any, current: Account): DocumentRow {
   if (!data?.id || !data.section || !data.date || !data.due) throw Error('Неизвестный формат карточки документа')
   return {
     id: String(data.number || data.id), remoteId: data.id, revision: data.revision,
+    restricted:Boolean(data.restricted || data.initiator_id || data.current_version_id),
+    versionNumber:data.current_version_number ?? data.version_number,
     group:data.group, kind:data.kind || kindOf(data.group), subject:data.subject ?? data.title ?? '',
     sender:data.sender, section:data.section, date:data.date, due:data.due,
-    assignee_id:data.initiator_id ?? data.assignee_id ?? (data.section === 'inbox' ? current.id : ''), resolution:data.resolution ?? '',
+    assignee_id:data.initiator_id ?? data.assignee_id ?? (data.section === 'inbox' && !data.restricted && !data.current_version_id && data.kind !== 'Проекты' ? current.id : ''), resolution:data.resolution ?? '',
     status:data.status ?? '', unread:Boolean(data.unread), files:[],
   }
 }

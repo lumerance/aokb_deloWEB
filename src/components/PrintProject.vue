@@ -4,6 +4,7 @@ import { canView, type DocumentRow } from '../documents'
 import { approved, decisions, stepName, timestamp } from '../workflow'
 import { userName } from '../users'
 import { extension, readWord } from '../files'
+import {previewFile} from '../attachments'
 import { openPdf } from '../pdf'
 import FileBlocks from './FileBlocks.vue'
 
@@ -62,7 +63,7 @@ async function print(includeFiles:boolean) {
       for (const file of row.files) {
         if (closed) return
         fileName = file.name
-        blocks.push(...await render(file))
+        blocks.push(...await render(await previewFile(file)))
       }
     }
     pages.value = blocks

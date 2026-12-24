@@ -1,4 +1,5 @@
 import { online, request, asList, me, activeUsers, userName } from './users'
+import {recordEvent} from './audit'
 import type { DocumentRow } from './documents'
 
 export interface Participant { user_id: string; due_at: string }
@@ -49,7 +50,10 @@ export function demoWorkflow(id: string, date: string): Workflow | undefined {
 }
 
 export async function fetchWorkflow(row: DocumentRow): Promise<Workflow | undefined> {
-  const data = await request(docUrl(row) + '/workflow')
+  return parseWorkflow(await request(docUrl(row) + '/workflow'),row.flow)
+}
+
+export function parseWorkflow(data:any,prior?:Workflow):Workflow|undefined {
   if (data?.workflow === null) return
   const raw = data?.workflow ?? data
   const history = raw?.steps ? [raw] : asList(raw,'workflows')
@@ -60,16 +64,16 @@ export async function fetchWorkflow(row: DocumentRow): Promise<Workflow | undefi
     .map((s:any) => {
       const id = s.id ?? s.step_id
       if (!s.user_id || !id) throw Error('Неизвестный формат этапа согласования')
-      const previous = row.flow?.steps.find(step => step.id === id && step.user_id === s.user_id)
+      const previous = prior?.steps.find(step => step.id === id && step.user_id === s.user_id)
       const decision = s.decision ?? ({approved:'approve',rejected:'reject'} as Record<string,string>)[s.status]
       const remark = decision === 'approve' && s.comment?.startsWith(remarkPrefix)
       const first_viewed_at = s.first_viewed_at || s.viewed_at || s.read_at || previous?.first_viewed_at
-      return {...s, id, first_viewed_at, decision:remark ? 'remark' : decision,
+      return {...s, id, first_viewed_at, decision:remark || decision==='approve_with_comment' ? 'remark' : decision,
         comment:remark ? s.comment.slice(remarkPrefix.length) : s.comment,
         viewed:Boolean(s.viewed || first_viewed_at || previous?.viewed)}
     })
   // Older APIs return only the new assignments, without the carried approvals.
-  for (const step of row.flow?.steps ?? []) {
+  for (const step of prior?.draft ? prior.steps : []) {
     if (step.source_version_number && !result.some(s => s.user_id === step.user_id)) result.push(step)
   }
   return {steps:result,closed:Boolean(last.closed_at || last.status === 'closed'),draft:last.status === 'draft'}
@@ -85,6 +89,12 @@ export async function syncWorkflow(row: DocumentRow, submitted = false) {
     return detail
   }
   row.revision = doc.revision
+  const number=doc.current_version_number ?? doc.version_number
+  if (number && row.versionNumber !== number) row.files=[]
+  row.versionNumber = doc.current_version_number ?? doc.version_number ?? row.versionNumber
+  row.subject = doc.subject ?? doc.title ?? row.subject
+  row.due = doc.due ?? row.due
+  if (doc.description != null || doc.note != null) row.details={description:doc.description ?? '',note:doc.note ?? ''}
   row.status = doc.status ?? row.status
   row.assignee_id = doc.initiator_id ?? doc.assignee_id ?? row.assignee_id
   row.flow = flow
@@ -146,6 +156,7 @@ export async function decide(row: DocumentRow, step: Step, decision: Decision, t
         comment:decision === 'remark' ? remarkPrefix + comment : comment})
     return syncWorkflow(row)
   }
+  recordEvent('decision')
   if (step.decision) {
     step.history ??= []
     step.history.push({decision:step.decision,comment:step.comment,decided_at:step.decided_at})
@@ -160,6 +171,7 @@ export async function createVersion(row: DocumentRow) {
   if (!canRevise(row)) throw Error('Новая версия недоступна')
   const {files,flow,status,due,deadline,subject,details,date} = row
   const previous = row.previous ?? []
+  const number = row.versionNumber ?? previous.length+1
   if (online) {
     const result = await request(docUrl(row) + '/actions','POST',{revision:row.revision,action:'new_version'})
     const doc = result?.document ?? result
@@ -168,11 +180,13 @@ export async function createVersion(row: DocumentRow) {
     if (!Number.isInteger(revision)) throw Error('Не удалось получить новую ревизию')
     row.revision = revision
   }
+  recordEvent('version')
   flow!.closed = true
-  row.previous = [...previous,{files,flow,status,due,deadline,subject,details,date}]
+  row.previous = [...previous,{files,flow,status,due,deadline,subject,details,date,versionNumber:number}]
+  row.versionNumber=number+1
   row.files = online ? files.map(f => new File([f],f.name,{type:f.type,lastModified:f.lastModified})) : [...files]
   row.flow = {draft:true,steps:flow!.steps.map(s => accepted(s)
-    ? {...s,source_version_number:s.source_version_number ?? previous.length+1,viewed:false,first_viewed_at:undefined,due_at:''}
+    ? {...s,source_version_number:s.source_version_number ?? number,viewed:false,first_viewed_at:undefined,due_at:''}
     : {id:s.user_id,user_id:s.user_id,due_at:''})}
   row.status = 'Черновик'
 }

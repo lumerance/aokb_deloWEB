@@ -2,11 +2,11 @@
 import { computed, ref } from 'vue'
 import { Eye } from '@lucide/vue'
 import { now, type DocumentRow } from '../documents'
-import { errorText, userName } from '../users'
+import { ApiError, accessLost, errorText, userName } from '../users'
 import { decide, decisions, editableStep, owner, timestamp, stepName, type Decision } from '../workflow'
 
 const props = defineProps<{ row: DocumentRow; compact: boolean; readonly: boolean }>()
-const emit = defineEmits<{ open: []; edit: []; busy: [value:boolean] }>()
+const emit = defineEmits<{ open: []; edit: []; conflict: []; busy: [value:boolean] }>()
 const changing = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -31,7 +31,10 @@ async function vote(value: Decision) {
     await decide(props.row,mine.value,value,comment.value)
     comment.value = ''
     changing.value = false
-  } catch (e) { error.value = errorText(e) }
+  } catch (e) {
+    if (accessLost(e) || (e instanceof ApiError && e.status===409)) emit('conflict')
+    else error.value = errorText(e)
+  }
   finally { saving(false) }
 }
 </script>

@@ -4,7 +4,7 @@ import { Bell } from '@lucide/vue'
 import DropMenu from './DropMenu.vue'
 import { documents, now, allDocuments, type DocumentRow } from '../documents'
 import { myStep, fetchWorkflow, owner, pending } from '../workflow'
-import { me, online, pages } from '../users'
+import { accessLost, me, online, pages } from '../users'
 import { fromServer } from '../server'
 
 defineEmits<{open:[row:DocumentRow]}>()
@@ -41,7 +41,11 @@ async function load() {
         try {
           const flow = await fetchWorkflow(row)
           if (row.flow === before && !before?.draft) row.flow = flow
-        } catch { failed.value = true }
+        } catch (e) {
+          if (accessLost(e) && me.value===account) {
+            allDocuments.value=allDocuments.value.filter(r=>r!==row)
+          } else failed.value = true
+        }
       }
     }
     await Promise.all(Array.from({length:4},worker))
