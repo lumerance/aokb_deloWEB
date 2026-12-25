@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef, toRaw } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, toRaw } from 'vue'
 import { Plus, X, History } from '@lucide/vue'
 import { allDocuments, dateAt, groups, type DocumentRow } from '../documents'
-import { activeUsers, canCreateProject, errorText, me, connected, request, online, userName } from '../users'
+import { ApiError, activeUsers, canCreateProject, errorText, me, connected, request, online, userName } from '../users'
 import { linkKey, acknowledge, correspondent, distribute, incomingStatus, instruction, unread, type Incoming } from '../incoming'
 import { recordEvent } from '../audit'
 import { readFiles } from '../attachments'
@@ -27,7 +27,7 @@ const writable=computed(()=>owner.value && editing.value && !sent.value)
 const files=shallowRef([...(original?.files ?? [])])
 let fileList=files.value
 const base=reactive({
-  id:original?.id ?? '', date:original?.date ?? dateAt(), due:original?.due ?? '',
+  id:original?.id ?? (online ? '' : nextNumber()), date:original?.date ?? dateAt(), due:original?.due ?? '',
   subject:original?.subject ?? '',group:original?.group ?? 'Входящие документы'
 })
 const data=reactive<Incoming>(original?.incoming ? structuredClone(toRaw(original.incoming)) : {
@@ -37,6 +37,8 @@ const data=reactive<Incoming>(original?.incoming ? structuredClone(toRaw(origina
   instructions:original?.resolution ? [{...instruction(),author:original.author ?? '',text:original.resolution,plan:original.due}] : [],
   recipients:[],deliveries:[]
 })
+const accessOptions=['Общий','Ограниченный']
+const deliveryOptions=['VipNet','эл.почта','Заказное письмо']
 const types=ref([...new Set([base.group,'Входящие документы',...groups.filter(g=>g.startsWith('Входящие'))])])
 const dialog=ref<'send'|'leave'|'journal'|'resolution'|'extend'>()
 const error=ref('')
@@ -44,12 +46,33 @@ const fields=ref<HTMLElement>()
 const extra=ref<string[]>([])
 const recipients=computed(()=>sent.value ? extra.value.filter(id=>!data.recipients.includes(id)) : data.recipients)
 const journal=computed(()=>original?.incoming?.deliveries.filter(d=>owner.value || d.userId===actor.id) ?? [])
-const values=()=>JSON.stringify([base,data])
+const values=()=>JSON.stringify([{...base,id:undefined},data])
 let initial=values()
 const dirty=computed(()=>editing.value && (values()!==initial || files.value.length!==fileList.length ||
   files.value.some((f,i)=>f!==fileList[i])))
 const busy=ref(false)
 const loaded=ref(!connected.value)
+let reservation:string | undefined
+let reservedFor=''
+const numberSeries=()=>JSON.stringify([base.group,base.date.slice(0,4)])
+async function reserveNumber() {
+  const result=await request('/incoming/number','POST',{reservation,group:base.group,date:base.date})
+  reservation=result.reservation
+  base.id=result.number
+  reservedFor=numberSeries()
+}
+async function refreshNumber() {
+  if (original || !connected.value || busy.value || !base.date || !base.group) return
+  if (reservedFor===numberSeries() && !error.value) return
+  busy.value=true
+  error.value=''
+  try { await reserveNumber(); loaded.value=true }
+  catch(e) { error.value=errorText(e); base.id=''; loaded.value=false }
+  finally { busy.value=false }
+}
+onUnmounted(()=>{
+  if (reservation && me.value===actor) void request('/incoming/number/'+reservation,'DELETE').catch(()=>{})
+})
 onMounted(async()=>{
   if (!connected.value) return
   busy.value=true
@@ -69,6 +92,7 @@ onMounted(async()=>{
       types.value=result.groups.map((g:{name:string})=>g.name)
       if (!original) base.group=types.value[0] ?? ''
       if (!types.value.length) throw Error('Нет доступных типов входящих документов')
+      if (!original) await reserveNumber()
     }
     initial=values()
     loaded.value=true
@@ -100,9 +124,11 @@ function validate(send:boolean) {
   if ((online && !connected.value) || !owner.value || (!writable.value && !sent.value)) throw Error('Регистрация недоступна')
   if (linkQuery.value.trim()) throw Error('Выберите документ из списка «Связки» или очистите строку поиска.')
   if (!base.date) throw Error('Укажите дату регистрации')
+  if (!original && connected.value && (!reservation || reservedFor!==numberSeries()))
+    throw Error('Обновите регистрационный номер')
   if (!subject.value) throw Error('Введите название, заполните содержание или добавьте файл')
-  if (base.id && allDocuments.value.some(r=>r!==original && (!original?.remoteId || r.remoteId!==original.remoteId) && r.id.toLowerCase()===base.id.toLowerCase()))
-    throw Error('Такой номер уже используется. Укажите другой номер или оставьте поле пустым.')
+  if (!online && base.id && allDocuments.value.some(r=>r!==original && (!original?.remoteId || r.remoteId!==original.remoteId) && r.id.toLowerCase()===base.id.toLowerCase()))
+    throw Error('Такой номер уже используется. Обновите номер.')
   if (!send) return
   if (!recipients.value.length) throw Error('Добавьте получателей в поле «Кому»')
   if (data.instructions.some(t=>t.executors.some(id=>!data.recipients.includes(id))))
@@ -121,10 +147,11 @@ async function saveRemote(send:boolean) {
     result=await request(docUrl(original)+'/distribute','POST',{revision:original.revision,recipients:recipients.value})
   } else {
     const form=new FormData()
-    form.append('metadata',JSON.stringify({...base,number:base.id,subject:subject.value,
+    form.append('metadata',JSON.stringify({...base,number:base.id,reservation,subject:subject.value,
       revision:original?.revision,incoming:data,send}))
     for (const file of files.value) form.append('file',file)
     result=await request(original ? docUrl(original)+'/incoming' : '/incoming','POST',form)
+    reservation=undefined
   }
   const saved=fromServer(result,actor)
   saved.files=[...files.value]
@@ -175,7 +202,14 @@ async function persist(send:boolean) {
     editing.value=false
     dialog.value=send?'journal':undefined
     emit('saved',original ?? allDocuments.value[0])
-  } catch(e) { error.value=errorText(e); fields.value?.scrollTo(0,0) }
+  } catch(e) {
+    if (!original && e instanceof ApiError && e.status===409) {
+      loaded.value=false
+      dialog.value=undefined
+    }
+    error.value=errorText(e)
+    fields.value?.scrollTo(0,0)
+  }
 }
 const resolution=ref(original?.resolution ?? '')
 function saveResolution() {
@@ -211,19 +245,23 @@ function saveResolution() {
         <p v-if="online && !connected" class="hint">Полная карточка и рассылка требуют расширения API. В этом режиме доступно только заполнение без сохранения.</p>
         <p v-else-if="writable && !online" class="hint">Деморежим · данные хранятся до перезагрузки. Без отправки карточка доступна только регистратору.</p>
         <p v-if="busy" class="hint">Обмен данными с сервером…</p>
-        <p role="alert" v-if="error && !dialog">{{error}}</p>
+        <p role="alert" v-if="error && !dialog">{{error}}
+          <button v-if="!original && connected && base.group && base.date && (!loaded || reservedFor!==numberSeries())" class="action" @click="refreshNumber">Обновить номер</button>
+        </p>
         <fieldset :disabled="!writable">
           <div class="grid registration">
-            <label>Рег. №<input v-model.trim="base.id" :readonly="!!original" placeholder="Автоматически"></label>
-            <label>От<input v-model="base.date" type="date" aria-label="Дата регистрации"></label>
+            <label>Рег. №<input :value="base.id" :title="base.id" readonly placeholder="Автоматически"></label>
+            <label>От<input v-model="base.date" @change="refreshNumber" type="date" aria-label="Дата регистрации"></label>
             <label>Экз. №<input v-model="data.copy"></label>
-            <label>Доступ<input v-model="data.access" list="access-types"></label>
-            <datalist id="access-types"><option>Общий</option><option>Ограниченный</option></datalist>
+            <label>Доступ<select v-model="data.access" aria-label="Доступ" title="Реквизит документа. Состав получателей задаётся в поле «Кому».">
+              <option v-if="!accessOptions.includes(data.access)">{{data.access}}</option>
+              <option v-for="name in accessOptions" :key="name">{{name}}</option>
+            </select></label>
             <label>План<input v-model="base.due" type="date"></label>
             <label>Факт<input v-model="data.fact" type="date"></label>
           </div>
           <div class="grid two">
-            <label>Группа<select v-model="base.group"><option v-for="name in types" :key="name">{{name}}</option></select></label>
+            <label>Группа<select v-model="base.group" @change="refreshNumber"><option v-for="name in types" :key="name">{{name}}</option></select></label>
             <label>Название<input v-model="base.subject" placeholder="Из содержания или имени файла"></label>
           </div>
           <div class="heading">Корреспонденты ({{data.correspondents.length}})
@@ -243,8 +281,11 @@ function saveResolution() {
           </div>
           <div class="grid three">
             <label>Состав<input v-model="data.composition"></label>
-            <label>Доставка<input v-model="data.delivery" list="delivery-types"></label>
-            <datalist id="delivery-types"><option>ДЕЛО</option><option>Электронная почта</option><option>Почта</option><option>Курьер</option><option>Лично</option></datalist>
+            <label>Доставка<select v-model="data.delivery" aria-label="Доставка">
+              <option value="">Не указана</option>
+              <option v-if="data.delivery && !deliveryOptions.includes(data.delivery)">{{data.delivery}}</option>
+              <option v-for="name in deliveryOptions" :key="name">{{name}}</option>
+            </select></label>
             <label>Почт. №<input v-model="data.postalNumber"></label>
           </div>
           <div class="grid two">
@@ -259,7 +300,7 @@ function saveResolution() {
           <div class="grid two">
             <label>Рубрики<input v-model="data.rubrics" placeholder="Через запятую"></label>
             <label v-if="data.links">Ранее указанные связки<input v-model="data.links"></label>
-            <label>Сопроводительный документ<input v-model="data.covering" placeholder="Номер, дата"></label>
+            <label>Сопроводительный документ<input v-model="data.covering" placeholder="Письмо № 45 от 12.03.2026" title="Номер и дата письма, с которым поступил основной документ"></label>
             <label>Адресаты<input v-model="data.addressees" placeholder="Как указано в документе"></label>
           </div>
         </fieldset>
@@ -294,7 +335,7 @@ function saveResolution() {
         <p v-if="busy">Отправка…</p>
         <template v-if="dialog==='extend'">
           <p>Уже отправлено · {{data.recipients.map(userName).join(', ')}}</p>
-          <ReviewerFields v-model="extra" label="Новые получатели" search-label="Найти получателя" :limit="0"/>
+          <ReviewerFields inline v-model="extra" label="Новые получатели" search-label="Найти получателя" :limit="0"/>
         </template>
         <template v-else>
           <b>{{subject}}</b>
@@ -352,9 +393,7 @@ button { display:flex; align-items:center; gap:.3rem; justify-content:center }
 .hint { color:#53606e; font-size:.9em; margin-bottom:.6rem }
 fieldset { flex:none; min-width:0; padding:0; margin:0; border:0 }
 .grid,.entry,fieldset,.popup { display:grid; gap:.58rem }
-.registration { grid-template-columns: 1fr 1.4fr .7fr 1fr 1.4fr 1.4fr }
-@media (max-width: 1150px) { .registration { grid-template-columns:repeat(3,minmax(0,1fr)) } }
-.three { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.registration,.three { grid-template-columns:repeat(3,minmax(0,1fr)) }
 .two { grid-template-columns:repeat(2,minmax(0,1fr)) }
 label { display:flex; flex-direction:column; gap:.2rem; color:var(--blue); min-width:0 }
 label :is(input,textarea,select) { width:100%; min-width:0; border:1px solid #b3bcc6; padding:.28rem .4rem; background:white; color:#252d37 }

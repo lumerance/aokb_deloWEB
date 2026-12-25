@@ -19,6 +19,8 @@ def backup(source, destination):
         with copy:
             copy.execute('DELETE FROM sessions')
             copy.execute('DELETE FROM attempts')
+            if copy.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").fetchone():
+                copy.execute('DELETE FROM reservations')
         if copy.execute('PRAGMA integrity_check').fetchone()[0] != 'ok' or copy.execute('PRAGMA foreign_key_check').fetchone():
             raise SystemExit('Проверка резервной копии не пройдена.')
 

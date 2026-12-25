@@ -105,6 +105,9 @@ def initialize(db, first_password):
       seq INTEGER PRIMARY KEY, created_at TEXT, actor_id TEXT, actor_name TEXT, action TEXT,
       doc TEXT, version INTEGER, size_bytes INTEGER);
     CREATE INDEX IF NOT EXISTS audit_doc ON audit(doc);
+    CREATE TABLE IF NOT EXISTS reservations(
+      id TEXT PRIMARY KEY, number TEXT UNIQUE, owner TEXT REFERENCES users ON DELETE CASCADE,
+      template TEXT, expires INTEGER);
     CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, n INTEGER);
     """)
     with db:

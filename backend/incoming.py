@@ -20,12 +20,10 @@ def references(db, doc, data):
     seen = set()
     for ref in array(data.get('references', []), 50):
         key = field(ref, 'id', 64, True)
-        relation = field(ref, 'relation')
-        check(relation in ('references', 'amends', 'revokes'), 'Выберите вид связи')
         check(key != doc['id'] and key not in seen, 'Нельзя связать документ с собой или повторить связь')
         check(reference_target(db, key, doc['initiator_id']), 'Связанный документ недоступен')
         seen.add(key)
-        result.append(dict(id=key, relation=relation))
+        result.append(dict(id=key))
     return result
 
 

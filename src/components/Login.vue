@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { ArrowRight, CircleHelp, Eye, EyeOff, LoaderCircle, LockKeyhole, UserRound } from '@lucide/vue'
 import { ApiError, login, clearSession, me, errorText } from '../users'
 import { loadDocuments } from '../server'
@@ -26,6 +26,13 @@ async function submit() {
     const current = await login(username.value, password.value)
     await loadDocuments(current)
     me.value = current
+    await nextTick()
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.getElementById('app')?.animate?.([
+        { transform:'translateX(-42px)', opacity:0 },
+        { transform:'translateX(0)', opacity:1 },
+      ], {duration:280, easing:'cubic-bezier(.2,.8,.2,1)'})
+    }
   } catch (e) {
     clearSession()
     error.value = e instanceof TypeError ? 'Сервер недоступен. Проверьте подключение и повторите вход.' : errorText(e)

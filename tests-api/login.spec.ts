@@ -32,3 +32,28 @@ test('вход на компьютере и телефоне, показ пар�
   await page.getByRole('button',{name:'Не удаётся войти?'}).click()
   await expect(page.getByText(/обратитесь к администратору/)).toBeVisible()
 })
+
+test('после отзыва сеанса обновление страницы возвращает на вход и очищает токен', async ({page}) => {
+  let checks = 0
+  const user = {id:'1',role:'user',active:true,username:'test',full_name:'Тестовый пользователь'}
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/auth/login')) return route.fulfill({json:{access_token:'temporary'}})
+    if (path.endsWith('/auth/me')) {
+      expect(route.request().headers().authorization).toBe('Bearer temporary')
+      if (++checks > 1) return route.fulfill({status:401, json:{detail:'Сеанс завершён'}})
+      return route.fulfill({json:user})
+    }
+    return route.fulfill({json:[]})
+  })
+  await page.goto('/')
+  await page.getByLabel('Логин').fill('test')
+  await page.getByLabel('Пароль',{exact:true}).fill('example')
+  await page.getByRole('button',{name:'Войти',exact:true}).click()
+  await expect(page.getByLabel('Напоминания')).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Логин')).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Логин')).toBeVisible()
+  expect(checks).toBe(2)
+})

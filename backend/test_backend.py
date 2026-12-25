@@ -103,13 +103,30 @@ class BackendTest(unittest.TestCase):
         self.assertTrue(extended['incoming']['deliveries'][0]['readAt'])
         self.assertEqual(len(extended['incoming']['deliveries']), 3)
 
+    def test_reserved_numbers(self):
+        body = dict(group='Входящие документы', date=self.date, subject='Письмо', send=False,
+                    incoming=dict(correspondents=[], instructions=[], recipients=[]))
+        def reserve():
+            return self.call(self.clerk, 'POST', 'incoming/number', body)
+        self.denied(403, self.first, 'POST', 'incoming/number', body)
+        a, b = reserve(), reserve()
+        self.assertNotEqual(a['number'], b['number'])
+        self.denied(409, self.admin, 'POST', 'incoming', dict(body, **b))
+        saved = self.call(self.clerk, 'POST', 'incoming', dict(body, **b))
+        self.assertEqual(saved['number'], b['number'])
+        self.denied(409, self.clerk, 'POST', 'incoming', dict(body, **b))
+        self.call(self.clerk, 'DELETE', 'incoming/number/'+a['reservation'])
+        self.assertEqual(reserve()['number'], a['number'])
+        direct = self.call(self.clerk, 'POST', 'incoming', body)
+        self.assertNotIn(direct['number'], (a['number'], b['number']))
+
     def test_document_links(self):
         card = dict(correspondents=[dict(signedBy='Подписавший')], instructions=[],
                     executor='Контакт', documentType='Приказ', recipients=[self.first['id']])
         body = dict(group='Входящие документы', date=self.date, subject='Приказ', incoming=card, send=True)
         old = self.call(self.clerk, 'POST', 'incoming', body)
         card['recipients'].append(self.second['id'])
-        card['references'] = [dict(id=old['id'], relation='revokes')]
+        card['references'] = [dict(id=old['id'])]
         self.denied(422, self.admin, 'POST', 'incoming', body)
         new = self.call(self.clerk, 'POST', 'incoming', dict(body, subject='Об отмене'))
         path = 'documents/'+new['id']

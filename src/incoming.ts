@@ -13,8 +13,7 @@ export interface Delivery {
   sentAt:string
   readAt?:string
 }
-export const relations = { references:'Ссылается на', amends:'Изменяет', revokes:'Отменяет' }
-export type DocumentLink = {id?:string; relation:keyof typeof relations}
+export type DocumentLink = {id?:string}
 export const linkKey = (row:DocumentRow) => row.remoteId ?? row.id
 export interface Incoming {
   documentType?:string

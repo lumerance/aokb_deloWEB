@@ -35,6 +35,7 @@ export const writable = computed(() => !!me.value && me.value.role !== 'viewer')
 export const userName = (id: string) => activeUsers.value.find(u => u.id === id)?.full_name
   ?? accounts.value.find(u => u.id === id)?.full_name ?? 'Недоступный пользователь'
 export const errorText = (e: unknown) => e instanceof Error ? e.message : 'Не удалось сохранить данные'
+const sessionKey = 'delo-aokb.session:' + base
 let token = ''
 let session = 0
 
@@ -86,6 +87,7 @@ export async function pages(path: string, key: string, params: Record<string,str
 export function clearSession() {
   session++
   token = ''
+  try { sessionStorage.removeItem(sessionKey) } catch { /* Storage may be disabled. */ }
   me.value = undefined
   accounts.value = []
   directory.value = []
@@ -94,6 +96,17 @@ export async function login(username: string, password: string) {
   const data = await request('/auth/login', 'POST', {username,password})
   token = data?.access_token ?? data?.token
   if (!token) throw Error('Сервер не вернул токен доступа')
+  const user = await fetchAccount()
+  try { sessionStorage.setItem(sessionKey, token) } catch { /* Keep this session in memory. */ }
+  return user
+}
+
+export async function restoreAccount() {
+  try { token = sessionStorage.getItem(sessionKey) || '' } catch { return }
+  if (token) return fetchAccount()
+}
+
+async function fetchAccount() {
   const result = await request('/auth/me')
   const user = result?.user ?? result
   if (!user?.id || !Object.hasOwn(roles,user.role)) throw Error('Не удалось определить пользователя и роль')

@@ -1,5 +1,6 @@
 """Access checks precede search, counts, pagination and attachment selection."""
 import json
+import time
 
 from incoming import register, distribute, reference_target
 from storage import Problem, allowed, array, check, day, dump, field, now, uid, audit, page, catalogue, permits
@@ -22,7 +23,7 @@ def visible(db, doc, who):
             return
         if not owner:
             card = doc['incoming']
-            refs = [r if reference_target(db, r['id'], who) else {'relation': r['relation']}
+            refs = [r if reference_target(db, r['id'], who) else {}
                     for r in card.get('references', [])]
             doc = dict(doc, incoming=dict(card, deliveries=[delivery], references=refs))
         return dict(doc, unread=bool(delivery and 'readAt' not in delivery))
@@ -93,14 +94,49 @@ def registration(db, actor, name, incoming):
     return group
 
 
-def allocate(db, group, year):
-    template = group['number_format'].replace('{prefix}', group['prefix']).replace('{year}', year)
+def number_template(group, year):
+    return group['number_format'].replace('{prefix}', group['prefix']).replace('{year}', year)
+
+
+def next_number(db, template):
+    # Only advance past committed numbers. Cancelled forms leave reusable slots.
+    db.execute('DELETE FROM reservations WHERE expires<=?', (time.time(),))
+    row = db.execute('SELECT n FROM counters WHERE name=?', (template,)).fetchone()
+    counter = row[0] if row else 0
+    contiguous = True
     while True:
-        counter = db.execute('''INSERT INTO counters VALUES (?,1)
-            ON CONFLICT(name) DO UPDATE SET n=n+1 RETURNING n''', (template,)).fetchone()[0]
+        counter += 1
         number = template.replace('{counter}', str(counter))
-        if not db.execute('SELECT 1 FROM documents WHERE number=?', (number,)).fetchone():
+        if db.execute('SELECT 1 FROM documents WHERE number=?', (number,)).fetchone():
+            if contiguous:
+                db.execute('INSERT INTO counters VALUES (?,?) ON CONFLICT(name) DO UPDATE SET n=excluded.n',
+                           (template, counter))
+        elif db.execute('SELECT 1 FROM reservations WHERE number=?', (number,)).fetchone():
+            contiguous = False
+        else:
             return number
+
+
+def reserve(db, actor, body):
+    group = registration(db, actor, field(body, 'group'), True)
+    template = number_template(group, day(body, 'date', True)[:4])
+    db.execute('DELETE FROM reservations WHERE id=? AND owner=?', (field(body, 'reservation'), actor['id']))
+    number = next_number(db, template)
+    key = uid()
+    db.execute('INSERT INTO reservations VALUES (?,?,?,?,?)',
+               (key, number, actor['id'], template, int(time.time()) + 8*3600))
+    return dict(reservation=key, number=number)
+
+
+def allocate(db, actor, template, body):
+    if not body or not (body.get('reservation') or body.get('number')):
+        return next_number(db, template)
+    number = field(body, 'number', 150, True)
+    taken = db.execute("""DELETE FROM reservations WHERE id=? AND owner=?
+                        AND template=? AND number=? AND expires>?""",
+                       (field(body, 'reservation'), actor['id'], template, number, time.time()))
+    check(taken.rowcount == 1, 'Номер больше не зарезервирован. Обновите номер.', 409)
+    return number
 
 
 def attach(db, doc, actor, upload):
@@ -150,7 +186,7 @@ def save_incoming(db, doc, actor, body, uploads):
 def create(db, actor, body, incoming, uploads):
     group = registration(db, actor, field(body, 'group'), incoming)
     date = day(body, 'date', True)
-    number = (field(body, 'number', 150) if incoming else '') or allocate(db, group, date[:4])
+    number = allocate(db, actor, number_template(group, date[:4]), body if incoming else None)
     doc = dict(id=uid(), number=number, date=date, group=group['name'], initiator_id=actor['id'],
                assignee_id=actor['id'], author=actor['full_name'], current_version_number=1,
                revision=0, attachments=[], workflow=None)
@@ -220,6 +256,11 @@ def retrieve(db, view, tail):
 
 def documents(db, actor, method, path, body, query, uploads):
     who = actor['id']
+    if path == ['incoming', 'number'] and method == 'POST':
+        return reserve(db, actor, body)
+    if path[:2] == ['incoming', 'number'] and len(path) == 3 and method == 'DELETE':
+        db.execute('DELETE FROM reservations WHERE id=? AND owner=?', (path[2], who))
+        return {}
     if path == ['documents'] and method == 'GET':
         return listing(db, who, query)
     if path in (['documents'], ['incoming']) and method == 'POST':

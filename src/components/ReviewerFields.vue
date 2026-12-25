@@ -3,7 +3,7 @@ import { computed, ref, watch, useId } from 'vue'
 import { Check, Search, X } from '@lucide/vue'
 import { activeUsers, userName } from '../users'
 
-const props=withDefaults(defineProps<{label?:string; searchLabel?:string; limit?:number}>(),{
+const props=withDefaults(defineProps<{label?:string; searchLabel?:string; limit?:number; inline?:boolean}>(),{
   label:'Визирующие',searchLabel:'Найти визирующего',limit:30
 })
 const listId=useId()
@@ -13,9 +13,17 @@ const input = ref<HTMLInputElement>()
 const open = ref(false)
 const cursor = ref(0)
 const options = ref<HTMLElement>()
+const above=ref(false)
+const height=ref(176)
 watch(open,visible => {
-  if (visible) options.value?.scrollIntoView({block:'nearest'})
-}, {flush:'post'})
+  if (!visible || !options.value || props.inline) return
+  const box=options.value.getBoundingClientRect()
+  const area=options.value.closest('.fields,dialog')?.getBoundingClientRect()
+  const below=Math.min(window.innerHeight,area?.bottom ?? window.innerHeight)-box.bottom
+  const top=box.top-Math.max(0,area?.top ?? 0)
+  above.value=below<190 && top>below
+  height.value=Math.max(60,Math.min(176,Math.max(top,below)-10))
+})
 const normalize = (s:string) => s.toLocaleLowerCase('ru').replaceAll('ё','е')
 const results = computed(() => {
   const words = normalize(query.value.trim()).split(/\s+/)
@@ -47,7 +55,7 @@ function exit(event:FocusEvent) {
 <template>
   <div class="stage">
     <div class="heading">{{ label }} <span>{{ selected.length }}{{ limit ? ' из '+limit : '' }}</span></div>
-    <div ref="options" @focusout="exit">
+    <div class="picker" ref="options" @focusout="exit">
       <div class="search">
         <Search :size="16"/>
         <input ref="input" type="text" role="combobox" :aria-label="searchLabel" :aria-controls="listId"
@@ -59,7 +67,7 @@ function exit(event:FocusEvent) {
         <button type="button" v-if="query" title="Очистить поиск" @click="query=''; cursor=0; input?.focus()"><X :size="15"/></button>
         <button type="button" v-if="open" class="done" @click="open=false; query=''; cursor=0">Готово</button>
       </div>
-      <div v-if="open" class="results" role="listbox" :id="listId" aria-label="Сотрудники" aria-multiselectable="true">
+      <div v-if="open" class="results" :class="{above,inline}" :style="{maxHeight:height+'px'}" role="listbox" :id="listId" aria-label="Сотрудники" aria-multiselectable="true">
         <p v-if="!results.length">Сотрудники не найдены</p>
         <button v-for="(u,i) in results" :id="listId+'-'+i" :key="u.id" type="button" role="option"
           :aria-selected="selected.includes(u.id)" :disabled="limit>0 && selected.length>=limit && !selected.includes(u.id)"
@@ -84,7 +92,11 @@ function exit(event:FocusEvent) {
 .search { background:white; border-radius:var(--radius); border:1px solid #b3bcc6; padding:.3rem .5rem; color:#777 }
 .search:focus-within { border-color:var(--blue) }
 .search input { flex:1; min-width:0; border:0; color:#222; outline:0 }
-.results { border:1px solid var(--line); border-top:0; max-height:11rem; overflow:auto; background:white }
+.picker { position:relative }
+.results { position:absolute; inset-inline:0; top:calc(100% + 3px); z-index:20; overflow:auto;
+  border:1px solid var(--line); border-radius:var(--radius); background:white; box-shadow:0 6px 18px #23374b26 }
+.results.inline { position:static; box-shadow:none }
+.results.above { top:auto; bottom:calc(100% + 3px) }
 .results button,.results p { width:100%; text-align:left; padding:.4rem .55rem; overflow-wrap:anywhere }
 .results button[aria-selected=true] { color:#236a41; background:#ebf3e8 }
 .results button.pointed,.results button:hover { background:var(--selection) }

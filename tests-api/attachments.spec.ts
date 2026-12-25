@@ -90,7 +90,7 @@ test('API загружает комплект по ревизиям и повт�
   await page.getByText('Отправить на согласование',{exact:true}).click()
   await expect(page.locator('.status')).toHaveText('На согласовании')
   expect(calls).toEqual(['create','a.txt 1','b.txt 2','b.txt 2','c.txt 3','delete 4','start 5'])
-  await login()
+  await page.reload()
   await page.locator('a[href="#/list/projects/0"]').click()
   await page.getByText('П-99',{exact:true}).click()
   await expect(page.locator('.viewer')).toHaveText('Загружено с сервера')
