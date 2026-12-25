@@ -55,7 +55,8 @@ watch(() => props.path, () => { checked.value = [] })
 watch(rows, (next) => { checked.value = checked.value.filter(id => next.some(row => row.id === id)) })
 const marking=ref(false)
 const error=ref('')
-const pending=computed(()=>rows.value.filter(r=>checked.value.includes(r.id) && unread(r)))
+const selectable=computed(()=>rows.value.some(r=>!r.incoming && r.section==='inbox'))
+const pending=computed(()=>rows.value.filter(r=>checked.value.includes(r.id) && !r.incoming && r.section==='inbox' && unread(r)))
 async function markRead() {
   if (marking.value) return
   marking.value=true
@@ -86,36 +87,36 @@ function printList() { window.print() }
   <main class="list">
     <div class="actions">
       <button v-if="incoming && canCreateProject" class="action active" @click="$emit('register')">Входящий документ</button>
-      <button class="action" :disabled="marking || !pending.length" @click="markRead">Отметить ознакомление</button>
+      <button v-if="selectable" class="action" :disabled="marking || !pending.length" @click="markRead">Отметить ознакомление</button>
       <button class="action" @click="printList">Печать</button>
       <button class="action" @click="refreshList">Обновить</button>
     </div>
     <p v-if="error" role="alert">{{error}}</p>
     <div class="tabs">
-      <span><b>{{ title }}:</b> {{ rows.length }} (отмечено - {{ checked.length }})</span>
+      <span><b>{{ title }}:</b> {{ rows.length }}<template v-if="selectable"> (отмечено - {{ checked.length }})</template></span>
       <a v-for="(label, i) in filters" :key="label" :class="{ active: i === tab }"
          :href="'#/list/' + section + '/' + i">{{ label }}</a>
     </div>
     <table>
       <thead>
         <tr>
-          <th><input v-model="all" type="checkbox" aria-label="Отметить все" /></th>
+          <th v-if="selectable"><input v-model="all" type="checkbox" aria-label="Отметить все" /></th>
           <th>Вид</th>
           <th v-for="(label, key) of columns" :key="key">
             <button @click="sortBy(key)">{{ sort === key ? desc ? '▼ ' : '▲ ' : '' }}{{ label }}</button>
           </th>
-          <th>{{incoming ? 'Корреспондент' : 'Инициатор проекта'}}</th>
+          <th>{{incoming || section==='inbox' ? 'Корреспондент' : 'Инициатор / корреспондент'}}</th>
           <th><button @click="sortBy('due')">{{ sort === 'due' ? desc ? '▼ ' : '▲ ' : '' }}План</button></th>
           <th>Статус / поручение</th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="row in rows" :key="row.id" :class="{ selected: checked.includes(row.id) }" @click="$emit('open', row)">
-          <td @click.stop><input v-model="checked" type="checkbox" :value="row.id" :aria-label="'Отметить ' + row.id" /></td>
-          <td><b class="type" :class="{ incoming: row.kind === 'Входящие' }">{{ row.kind[0] }}</b></td>
+          <td v-if="selectable" @click.stop><input v-model="checked" type="checkbox" :value="row.id" :aria-label="'Отметить ' + row.id" /></td>
+          <td><b :class="{type: !row.incoming?.documentType, incoming: row.kind === 'Входящие'}">{{ row.incoming?.documentType || row.kind[0] }}</b></td>
           <td><button class="number">{{ row.id }}</button></td>
           <td>{{ formatDate(row.date) }}</td>
-          <td class="subject">{{ row.subject }}</td><td>{{ incoming ? row.sender : userName(row.assignee_id) }}</td>
+          <td class="subject">{{ row.subject }}</td><td>{{ row.section==='inbox' ? row.sender : userName(row.assignee_id) }}</td>
           <td :class="{ overdue: row.due && row.due < dateAt() && (!row.incoming || unread(row)) }">{{ formatDate(row.due) }}</td><td>{{ row.incoming ? incomingStatus(row) : row.section === 'inbox' ? row.resolution : row.status }}</td>
         </tr>
       </tbody>
@@ -133,11 +134,11 @@ function printList() { window.print() }
 input { margin: 0; width: .9rem; height: .9rem }
 tbody tr { cursor: pointer }
 td { height: 3.8rem; overflow-wrap: anywhere }
-td:nth-child(-n+4), td:nth-child(7) { width: 1%; white-space: nowrap }
+td:nth-last-child(n+5), td:nth-last-child(2) { width: 1%; white-space: nowrap }
 td:last-child { width: 19% }
-td:nth-child(6) { width: 13% }
+td:nth-last-child(3) { width: 13% }
 .type { display: inline-block; background: #309cdc; color: white; width: 1rem; text-align: center }
-.incoming { background: orange }
+.type.incoming { background: orange }
 .selected { background: var(--selection) }
 .overdue { font-weight: bold; color: red }
 .number:hover { text-decoration: underline }

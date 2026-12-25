@@ -3,16 +3,20 @@ import { computed, onMounted, reactive, ref, shallowRef, toRaw } from 'vue'
 import { Plus, X, History } from '@lucide/vue'
 import { allDocuments, dateAt, groups, type DocumentRow } from '../documents'
 import { activeUsers, canCreateProject, errorText, me, connected, request, online, userName } from '../users'
-import { acknowledge, correspondent, distribute, incomingStatus, instruction, unread, type Incoming } from '../incoming'
+import { linkKey, acknowledge, correspondent, distribute, incomingStatus, instruction, unread, type Incoming } from '../incoming'
 import { recordEvent } from '../audit'
 import { readFiles } from '../attachments'
 import { confirmRead, fromServer } from '../server'
 import { docUrl, timestamp } from '../workflow'
 import Attachments from './Attachments.vue'
 import Modal from './Modal.vue'
+import DocumentLinks from './DocumentLinks.vue'
 import ReviewerFields from './ReviewerFields.vue'
 
-const props=defineProps<{row?:DocumentRow}>()
+const props=defineProps<{row?:DocumentRow; ancestors?:string[]}>()
+const linked=ref<DocumentRow>()
+const linkQuery=ref('')
+const path=computed(()=>[...(props.ancestors ?? []),...(props.row ? [linkKey(props.row)] : [])])
 const emit=defineEmits<{close:[]; saved:[row:DocumentRow]}>()
 const actor=me.value!
 const original=props.row
@@ -27,7 +31,7 @@ const base=reactive({
   subject:original?.subject ?? '',group:original?.group ?? 'Входящие документы'
 })
 const data=reactive<Incoming>(original?.incoming ? structuredClone(toRaw(original.incoming)) : {
-  copy:'1', access:'Общий', fact:'', composition:'',delivery:'',postalNumber:'',
+  executor:'', references:[], copy:'1', access:'Общий', fact:'', composition:'',delivery:'',postalNumber:'',
   correspondents:[{...correspondent(),name:original?.sender ?? ''}],
   content:'', rubrics:'', links:'', note:'', covering:'', addressees:'',
   instructions:original?.resolution ? [{...instruction(),author:original.author ?? '',text:original.resolution,plan:original.due}] : [],
@@ -94,6 +98,7 @@ function nextNumber() {
 const subject=computed(()=>base.subject.trim() || data.content.trim().split('\n')[0].slice(0,200) || files.value[0]?.name || '')
 function validate(send:boolean) {
   if ((online && !connected.value) || !owner.value || (!writable.value && !sent.value)) throw Error('Регистрация недоступна')
+  if (linkQuery.value.trim()) throw Error('Выберите документ из списка «Связки» или очистите строку поиска.')
   if (!base.date) throw Error('Укажите дату регистрации')
   if (!subject.value) throw Error('Введите название, заполните содержание или добавьте файл')
   if (base.id && allDocuments.value.some(r=>r!==original && (!original?.remoteId || r.remoteId!==original.remoteId) && r.id.toLowerCase()===base.id.toLowerCase()))
@@ -197,7 +202,7 @@ function saveResolution() {
           <button v-if="owner && !original.incoming" @click="dialog='resolution'">Ввести резолюцию</button>
           <button v-if="owner && original.incoming && !sent" class="send" @click="editing=true; check()">Отправить на ознакомление</button>
           <button v-if="owner && sent" @click="error=''; dialog='extend'">Добавить получателей</button>
-          <button v-if="unread(original)" class="send" @click="read">Отметить ознакомление</button>
+          <button v-if="unread(original)" class="send" @click="read">Ознакомился</button>
         </template>
         <button v-if="original?.incoming" @click="dialog='journal'"><History :size="16"/>Журнал передачи ({{journal.length}})</button>
         <span>{{original?.incoming ? incomingStatus(original) : original ? original.group : 'Регистрация'}}</span>
@@ -242,15 +247,24 @@ function saveResolution() {
             <datalist id="delivery-types"><option>ДЕЛО</option><option>Электронная почта</option><option>Почта</option><option>Курьер</option><option>Лично</option></datalist>
             <label>Почт. №<input v-model="data.postalNumber"></label>
           </div>
+          <div class="grid two">
+            <label>Вид документа<input v-model.trim="data.documentType" list="incoming-types" maxlength="150" placeholder="Выберите или введите вид"></label>
+            <datalist id="incoming-types"><option>Приказ</option><option>Постановление</option><option>Уведомление</option><option>Письмо</option><option>Распоряжение</option></datalist>
+            <label>Исполнитель документа<input v-model.trim="data.executor" maxlength="500" placeholder="ФИО и контакты из исходного документа"></label>
+          </div>
+          <p v-if="writable" class="hint">Исполнитель и подписавший указаны для справки. Уведомление получит каждый сотрудник из поля «Кому».</p>
           <ReviewerFields v-if="writable" v-model="data.recipients" label="Кому · на ознакомление" search-label="Найти получателя" :limit="0"/>
           <p v-else class="people">Кому · {{data.recipients.map(userName).join(', ') || 'Не указано'}}</p>
           <label>Содержание<textarea v-model="data.content" rows="3"></textarea></label>
           <div class="grid two">
             <label>Рубрики<input v-model="data.rubrics" placeholder="Через запятую"></label>
-            <label>Связки<input v-model="data.links" placeholder="Номера связанных документов"></label>
+            <label v-if="data.links">Ранее указанные связки<input v-model="data.links"></label>
             <label>Сопроводительный документ<input v-model="data.covering" placeholder="Номер, дата"></label>
             <label>Адресаты<input v-model="data.addressees" placeholder="Как указано в документе"></label>
           </div>
+        </fieldset>
+        <DocumentLinks v-model:query="linkQuery" :card="data" :row="original" :path="path" :writable="writable" @open="linked=$event"/>
+        <fieldset :disabled="!writable">
           <label>Примечание<textarea v-model="data.note" rows="2"></textarea></label>
           <div class="heading">Поручения ({{data.instructions.length}})
             <button v-if="writable" @click="data.instructions.push(instruction())"><Plus/>Добавить поручение</button>
@@ -308,6 +322,7 @@ function saveResolution() {
         <div class="actions"><button class="action" @click="dialog=undefined">Закрыть журнал</button></div>
       </div>
     </Modal>
+    <IncomingCard v-if="linked" :row="linked" :ancestors="path" @close="linked=undefined"/>
     <Modal v-if="dialog==='resolution'" title="Резолюция" @close="dialog=undefined">
       <div class="popup">
         <label>Текст поручения<textarea rows="4" v-model="resolution"></textarea></label>
@@ -333,9 +348,9 @@ function saveResolution() {
 .toolbar button:hover,.send { background:var(--selection) }
 .toolbar span { margin:auto 1rem auto auto; color:#516379 }
 button { display:flex; align-items:center; gap:.3rem; justify-content:center }
-.fields { overflow:auto; padding:.7rem 1rem 1.2rem; scrollbar-width:thin }
+.fields { display:flex; flex-direction:column; gap:.58rem; overflow:auto; padding:.7rem 1rem 1.2rem; scrollbar-width:thin }
 .hint { color:#53606e; font-size:.9em; margin-bottom:.6rem }
-fieldset { min-width:0; padding:0; margin:0; border:0 }
+fieldset { flex:none; min-width:0; padding:0; margin:0; border:0 }
 .grid,.entry,fieldset,.popup { display:grid; gap:.58rem }
 .registration { grid-template-columns: 1fr 1.4fr .7fr 1fr 1.4fr 1.4fr }
 @media (max-width: 1150px) { .registration { grid-template-columns:repeat(3,minmax(0,1fr)) } }

@@ -103,6 +103,32 @@ class BackendTest(unittest.TestCase):
         self.assertTrue(extended['incoming']['deliveries'][0]['readAt'])
         self.assertEqual(len(extended['incoming']['deliveries']), 3)
 
+    def test_document_links(self):
+        card = dict(correspondents=[dict(signedBy='Подписавший')], instructions=[],
+                    executor='Контакт', documentType='Приказ', recipients=[self.first['id']])
+        body = dict(group='Входящие документы', date=self.date, subject='Приказ', incoming=card, send=True)
+        old = self.call(self.clerk, 'POST', 'incoming', body)
+        card['recipients'].append(self.second['id'])
+        card['references'] = [dict(id=old['id'], relation='revokes')]
+        self.denied(422, self.admin, 'POST', 'incoming', body)
+        new = self.call(self.clerk, 'POST', 'incoming', dict(body, subject='Об отмене'))
+        path = 'documents/'+new['id']
+        a = self.call(self.first, 'GET', path)
+        self.assertEqual(a['incoming']['references'], card['references'])
+        self.assertEqual(a['incoming']['executor'], 'Контакт')
+        self.assertTrue(a['unread'])
+        b = self.call(self.second, 'GET', path)
+        self.assertNotIn(old['id'], str(b))
+        self.denied(404, self.second, 'GET', 'documents/'+old['id'])
+        read = dict(document_ids=[new['id']], unread=False)
+        self.denied(403, self.clerk, 'POST', 'documents/read', read)
+        self.call(self.first, 'POST', 'documents/read', read)
+        self.assertFalse(self.call(self.first, 'GET', path)['unread'])
+        self.assertTrue(self.call(self.second, 'GET', path)['unread'])
+        self.assertTrue(self.call(self.first, 'GET', 'documents/'+old['id'])['unread'])
+        card['references'] *= 2
+        self.denied(422, self.clerk, 'POST', 'incoming', body)
+
     def test_backup(self):
         with self.db:
             login(self.db, dict(username='clerk', password=self.password), 'local')

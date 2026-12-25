@@ -1,7 +1,7 @@
 """Access checks precede search, counts, pagination and attachment selection."""
 import json
 
-from incoming import register, distribute
+from incoming import register, distribute, reference_target
 from storage import Problem, allowed, array, check, day, dump, field, now, uid, audit, page, catalogue, permits
 from workflow import edit_project, submit, decide, revise
 
@@ -21,7 +21,10 @@ def visible(db, doc, who):
         if not owner and not delivery:
             return
         if not owner:
-            doc = dict(doc, incoming=dict(doc['incoming'], deliveries=[delivery]))
+            card = doc['incoming']
+            refs = [r if reference_target(db, r['id'], who) else {'relation': r['relation']}
+                    for r in card.get('references', [])]
+            doc = dict(doc, incoming=dict(card, deliveries=[delivery], references=refs))
         return dict(doc, unread=bool(delivery and 'readAt' not in delivery))
     if not owner and doc['status'] == 'Черновик':
         previous = db.execute('SELECT data FROM versions WHERE doc=? ORDER BY version DESC LIMIT 1',
@@ -58,7 +61,7 @@ def search(db, doc, query):
         if any(term in doc.get(k, '').casefold() for k in fields):
             return True
         card = doc.get('incoming', {})
-        if term in card.get('content', '').casefold() or any(
+        if any(term in card.get(k, '').casefold() for k in ('executor', 'documentType', 'content')) or any(
                 term in c['outgoingNumber'].casefold() for c in card.get('correspondents', [])):
             return True
     if scope in ('files', 'all'):
@@ -174,7 +177,8 @@ def mark_read(db, actor, body):
         action = None
         if 'incoming' in doc:
             item = receipt(doc, who)
-            if item and 'readAt' not in item:
+            allowed(item)
+            if 'readAt' not in item:
                 item['readAt'] = now()
                 if all('readAt' in r for r in doc['incoming']['deliveries']):
                     doc['status'] = 'Ознакомление завершено'

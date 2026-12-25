@@ -1,6 +1,32 @@
 """Registration, immutable distribution and personal receipts."""
+import json
+
 from storage import array, check, day, field, now
 from workflow import people
+
+
+def can_open(card, who):
+    return card['initiator_id'] == who or any(r['userId'] == who for r in card['incoming']['deliveries'])
+
+
+def reference_target(db, key, who):
+    row = db.execute('SELECT data FROM documents WHERE id=?', (key,)).fetchone()
+    target = json.loads(row[0]) if row else {}
+    return bool(target.get('incoming', {}).get('deliveries') and can_open(target, who))
+
+
+def references(db, doc, data):
+    result = []
+    seen = set()
+    for ref in array(data.get('references', []), 50):
+        key = field(ref, 'id', 64, True)
+        relation = field(ref, 'relation')
+        check(relation in ('references', 'amends', 'revokes'), 'Выберите вид связи')
+        check(key != doc['id'] and key not in seen, 'Нельзя связать документ с собой или повторить связь')
+        check(reference_target(db, key, doc['initiator_id']), 'Связанный документ недоступен')
+        seen.add(key)
+        result.append(dict(id=key, relation=relation))
+    return result
 
 
 def register(db, doc, body):
@@ -8,6 +34,8 @@ def register(db, doc, body):
     card = {k: field(data, k, 20000) for k in (
         'copy', 'access', 'composition', 'delivery', 'postalNumber', 'content', 'rubrics',
         'links', 'note', 'covering', 'addressees')}
+    card.update(documentType=field(data, 'documentType', 150),
+                executor=field(data, 'executor', 500), references=references(db, doc, data))
     card.update(fact=day(data, 'fact'), correspondents=[], instructions=[], deliveries=[],
                 recipients=list(people(db, data.get('recipients'))))
     for item in array(data.get('correspondents')):

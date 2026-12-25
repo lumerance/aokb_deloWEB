@@ -42,11 +42,14 @@ export async function updateDocument(row: DocumentRow, changes: Pick<Partial<Doc
   row.revision = revision
 }
 
+// Discard older polls when a receipt has been confirmed while the request was in flight.
+let refreshNumber = 0
 export async function refreshWorkspace() {
+  const number = ++refreshNumber
   const account = me.value
   if (!account?.delo_backend) return
   const [rows] = await Promise.all([pages('/documents','documents'),refreshUsers()])
-  if (account !== me.value || document.querySelector('dialog[open]')) return
+  if (number !== refreshNumber || account !== me.value || document.querySelector('dialog[open]')) return
   const current = new Map(allDocuments.value.map(r=>[r.remoteId,r]))
   allDocuments.value = rows.map(item => {
     const fresh = fromServer(item,account)
@@ -59,6 +62,7 @@ export async function refreshWorkspace() {
 
 export async function confirmRead(batch:DocumentRow[]) {
   const result = await request('/documents/read','POST',{document_ids:batch.map(r=>r.remoteId),unread:false})
+  refreshNumber++
   for (const row of batch) {
     const saved = result?.documents?.find((r:any)=>r.id===row.remoteId)
     if (saved && me.value?.delo_backend) {
