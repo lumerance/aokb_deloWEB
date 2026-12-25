@@ -2,6 +2,20 @@
 
 Рабочая редакция 1 для совместной проработки. Исходная спецификация — предоставленный OpenAPI 0.2.0. Пути ниже указаны относительно `/api/v1`. Наличие метода в спецификации не подтверждает поведение сервера. Предложенные поля и изменения требуют согласования до интеграции.
 
+
+## Реализованный API прототипа
+
+Встроенный сервер реализует нужные клиенту операции из OpenAPI 0.2.0 и расширения ниже. Следующие разделы документа описывают исходные требования и предложения, они не являются перечнем реализованных методов. Запуск и ограничения приведены в [инструкции](server.md).
+
+- Все маршруты ниже имеют префикс `/api/v1`. После `POST /auth/login` передайте `Authorization: Bearer <access_token>`. В `GET /auth/me` поле `delo_backend: true` включает поддержку расширений. Доступны выход и смена пароля. Успешные операции возвращают HTTP 200 и JSON, скачивание возвращает байты. Ошибки содержат `detail`.
+- `GET /users`, `GET/POST /admin/users`, `PATCH/DELETE /admin/users/{id}`, `POST /admin/users/{id}/password` с полем `new_password`, `GET/PATCH /admin/users/{id}/registration-permissions` с массивом `groups`. Справочник поддерживает `position` и `department`. Блокировка, смена роли и сброс пароля завершают сеансы. Сотрудников со ссылками в проектах и документах удалять нельзя.
+- `GET/POST /admin/groups`, `PATCH /admin/groups/{name}`, `GET /catalog?purpose=projects` или `documents`. Вид «Входящие» доступен для входящих документов. Остальные активные виды доступны для проектов с учётом прав. Название и вид используемого типа защищены от изменения. `GET /admin/audit` возвращает журнал без названий документов, содержимого и имён файлов.
+- `GET /documents` выдаёт доступные карточки с полями `workflow`, `incoming`, `attachments`. Есть фильтры `q, search_in, date_from, date_to, status, section`, сортировка `sort, desc` и страницы `limit, offset`. Результат имеет поля `items, total, offset, limit`. В URL используется внутренний `id`, в интерфейсе регистрационный `number`.
+- `POST /documents` создаёт проект. `GET/PATCH /documents/{id}` читает и меняет карточку. В черновике сохраняются `description, note, draft_reviewers, deadline`. Инициатора назначает сервер по сеансу. Изменения требуют актуальную `revision`, при конфликте ответ 409. Вложения загружаются через `POST /documents/{id}/attachments?revision=…` в multipart с полем `file`. Для чтения и удаления служит `GET/DELETE /documents/{id}/attachments/{file_id}`. При удалении передайте ревизию в строке запроса.
+- `GET/POST /documents/{id}/workflow` читает и запускает параллельное согласование. `POST /documents/{id}/workflow/{step_id}/decision` принимает `decision` со значением `approve`, `approve_with_comment` или `reject`, поле `comment` и ревизию. `POST /documents/{id}/actions` поддерживает `action=new_version`. `GET /documents/{id}/versions` возвращает предыдущие версии с полем `snapshot`. Действия доступны по `GET /documents/{id}/history`.
+- `POST /incoming` и `POST /documents/{id}/incoming` принимают multipart с JSON в поле `metadata` и повторяемым `file`. В metadata передаются `group, number, date, due, subject, incoming, send` и ревизия для правки. Структура карточки приведена в `src/incoming.ts`. При `send=true` сохранение и отправка выполняются в одной транзакции. `POST /documents/{id}/distribute` расширяет рассылку по массиву `recipients` и ревизии.
+- `POST /documents/read` принимает `document_ids` и `unread=false`. Для входящего это явное подтверждение текущим получателем, для проекта — первая отметка о просмотре визирующим. Возвращает `documents`. Сервер выдаёт журнал всех отметок только регистратору. Поиск, история и вложения используют ту же проверку доступа, что и карточка.
+
 ## 1. Сверка с OpenAPI
 
 | Область | Уже описано | Что требуется проверить или добавить |

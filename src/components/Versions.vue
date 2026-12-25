@@ -15,7 +15,7 @@ const error=ref('')
 const historyError=ref('')
 const snapshots=ref<{number:number; data:any}[]>([])
 const events=ref<{time:string;actor:string;action:string}[]>([])
-const labels:Record<string,string>={create:'Создание',new_version:'Новая версия',upload:'Добавление файла',
+const labels:Record<string,string>={submit:'Отправка на согласование',version:'Новая версия',view:'Просмотр',create:'Создание',new_version:'Новая версия',upload:'Добавление файла',
   decision:'Решение',start:'Отправка на согласование',read:'Просмотр',update:'Изменение'}
 const local=computed(()=>[...props.row.previous??[],props.row].map((r,i)=>({...r,number:r.versionNumber ?? i+1})).reverse())
 async function refresh() {
@@ -57,7 +57,7 @@ async function open(data:any,number:number) {
     const flow=Array.isArray(steps) ? parseWorkflow({steps,status:'closed'}) : undefined
     const snapshot:DocumentRow={...props.row,files:[],previous:undefined,flow,versionNumber:number,
       group:s.group ?? props.row.group,status:s.status || 'Закрытая версия',date:s.date,due:s.due,
-      resolution:s.resolution ?? '',author:s.author,subject:s.subject ?? s.title,deadline:s.due_at,details:{description:s.description ?? '',note:s.note ?? ''}}
+      resolution:s.resolution ?? '',author:s.author,subject:s.subject ?? s.title,deadline:s.deadline ?? s.due_at,details:{description:s.description ?? '',note:s.note ?? ''}}
     if (!canView(snapshot)) throw Error('Недостаточно данных для проверки доступа к версии.')
     await readFiles(snapshot,{attachments})
     if (me.value===actor && canView(props.row)) emit('select',snapshot)

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, reactive, ref, shallowRef, toRaw } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef, toRaw } from 'vue'
 import { Plus, X, History } from '@lucide/vue'
 import { allDocuments, dateAt, groups, type DocumentRow } from '../documents'
-import { activeUsers, canCreateProject, errorText, me, online, userName } from '../users'
+import { activeUsers, canCreateProject, errorText, me, connected, request, online, userName } from '../users'
 import { acknowledge, correspondent, distribute, incomingStatus, instruction, unread, type Incoming } from '../incoming'
 import { recordEvent } from '../audit'
-import { timestamp } from '../workflow'
+import { readFiles } from '../attachments'
+import { confirmRead, fromServer } from '../server'
+import { docUrl, timestamp } from '../workflow'
 import Attachments from './Attachments.vue'
 import Modal from './Modal.vue'
 import ReviewerFields from './ReviewerFields.vue'
@@ -31,7 +33,7 @@ const data=reactive<Incoming>(original?.incoming ? structuredClone(toRaw(origina
   instructions:original?.resolution ? [{...instruction(),author:original.author ?? '',text:original.resolution,plan:original.due}] : [],
   recipients:[],deliveries:[]
 })
-const types=[...new Set([base.group,'Входящие документы',...groups.filter(g=>g.startsWith('Входящие'))])]
+const types=ref([...new Set([base.group,'Входящие документы',...groups.filter(g=>g.startsWith('Входящие'))])])
 const dialog=ref<'send'|'leave'|'journal'|'resolution'|'extend'>()
 const error=ref('')
 const fields=ref<HTMLElement>()
@@ -42,7 +44,44 @@ const values=()=>JSON.stringify([base,data])
 let initial=values()
 const dirty=computed(()=>editing.value && (values()!==initial || files.value.length!==fileList.length ||
   files.value.some((f,i)=>f!==fileList[i])))
+const busy=ref(false)
+const loaded=ref(!connected.value)
+onMounted(async()=>{
+  if (!connected.value) return
+  busy.value=true
+  try {
+    if (original) {
+      const detail=await request(docUrl(original))
+      const fresh=fromServer(detail,actor)
+      await readFiles(fresh,detail)
+      Object.assign(original,fresh)
+      Object.assign(data,structuredClone(detail.incoming))
+      Object.assign(base,{date:fresh.date,due:fresh.due,group:fresh.group,subject:fresh.subject})
+      files.value=fresh.files
+      fileList=files.value
+    }
+    if (owner.value && !sent.value) {
+      const result=await request('/catalog?purpose=documents')
+      types.value=result.groups.map((g:{name:string})=>g.name)
+      if (!original) base.group=types.value[0] ?? ''
+      if (!types.value.length) throw Error('Нет доступных типов входящих документов')
+    }
+    initial=values()
+    loaded.value=true
+  } catch(e) { error.value=errorText(e) }
+  finally { busy.value=false }
+})
+async function read() {
+  if (!original || busy.value || !loaded.value) return
+  if (!online) return acknowledge(original)
+  busy.value=true
+  error.value=''
+  try { await confirmRead([original]) }
+  catch(e) { error.value=errorText(e) }
+  finally { busy.value=false }
+}
 function close() {
+  if (busy.value) return
   if (dirty.value) dialog.value='leave'
   else emit('close')
 }
@@ -54,10 +93,10 @@ function nextNumber() {
 }
 const subject=computed(()=>base.subject.trim() || data.content.trim().split('\n')[0].slice(0,200) || files.value[0]?.name || '')
 function validate(send:boolean) {
-  if (online || !owner.value || (!writable.value && !sent.value)) throw Error('Регистрация недоступна')
+  if ((online && !connected.value) || !owner.value || (!writable.value && !sent.value)) throw Error('Регистрация недоступна')
   if (!base.date) throw Error('Укажите дату регистрации')
   if (!subject.value) throw Error('Введите название, заполните содержание или добавьте файл')
-  if (base.id && allDocuments.value.some(r=>r!==original && r.id.toLowerCase()===base.id.toLowerCase()))
+  if (base.id && allDocuments.value.some(r=>r!==original && (!original?.remoteId || r.remoteId!==original.remoteId) && r.id.toLowerCase()===base.id.toLowerCase()))
     throw Error('Такой номер уже используется. Укажите другой номер или оставьте поле пустым.')
   if (!send) return
   if (!recipients.value.length) throw Error('Добавьте получателей в поле «Кому»')
@@ -71,10 +110,41 @@ function check() {
   try { validate(true); dialog.value='send' }
   catch(e) { error.value=errorText(e); fields.value?.scrollTo(0,0) }
 }
-function persist(send:boolean) {
+async function saveRemote(send:boolean) {
+  let result
+  if (original && sent.value) {
+    result=await request(docUrl(original)+'/distribute','POST',{revision:original.revision,recipients:recipients.value})
+  } else {
+    const form=new FormData()
+    form.append('metadata',JSON.stringify({...base,number:base.id,subject:subject.value,
+      revision:original?.revision,incoming:data,send}))
+    for (const file of files.value) form.append('file',file)
+    result=await request(original ? docUrl(original)+'/incoming' : '/incoming','POST',form)
+  }
+  const saved=fromServer(result,actor)
+  saved.files=[...files.value]
+  Object.assign(data,result.incoming)
+  if (original) Object.assign(original,saved)
+  const local=allDocuments.value.find(r=>r.remoteId===saved.remoteId)
+  if (local) Object.assign(local,saved)
+  else allDocuments.value.unshift(saved)
+  extra.value=[]
+  initial=values()
+  fileList=files.value
+  editing.value=false
+  dialog.value=send?'journal':undefined
+  emit('saved',original ?? allDocuments.value[0])
+}
+async function persist(send:boolean) {
+  if (busy.value || !loaded.value) return
   error.value=''
   try {
     validate(send)
+    if (connected.value) {
+      busy.value=true
+      try { await saveRemote(send) } finally { busy.value=false }
+      return
+    }
     if (original && sent.value) {
       if (!send) return
       distribute(original,recipients.value)
@@ -115,26 +185,27 @@ function saveResolution() {
 
 <template>
   <Modal badge="В" :title="'Входящий документ'+(original ? ' № '+original.id : '')" @close="close">
-    <div class="incoming">
+    <div class="incoming" :inert="busy">
       <div class="toolbar">
         <template v-if="writable">
-          <button :disabled="online" @click="persist(false)">{{original?'Сохранить':'Зарегистрировать'}}</button>
-          <button class="send" :disabled="online" @click="check">Отправить на ознакомление</button>
+          <button :disabled="(online && !connected) || !loaded" @click="persist(false)">{{original?'Сохранить':'Зарегистрировать'}}</button>
+          <button class="send" :disabled="(online && !connected) || !loaded" @click="check">Отправить на ознакомление</button>
           <button @click="close">Отмена</button>
         </template>
-        <template v-else-if="original">
+        <template v-else-if="original && loaded">
           <button v-if="owner && !sent" @click="editing=true">Изменить реквизиты</button>
           <button v-if="owner && !original.incoming" @click="dialog='resolution'">Ввести резолюцию</button>
           <button v-if="owner && original.incoming && !sent" class="send" @click="editing=true; check()">Отправить на ознакомление</button>
           <button v-if="owner && sent" @click="error=''; dialog='extend'">Добавить получателей</button>
-          <button v-if="unread(original)" class="send" @click="acknowledge(original)">Отметить ознакомление</button>
+          <button v-if="unread(original)" class="send" @click="read">Отметить ознакомление</button>
         </template>
         <button v-if="original?.incoming" @click="dialog='journal'"><History :size="16"/>Журнал передачи ({{journal.length}})</button>
         <span>{{original?.incoming ? incomingStatus(original) : original ? original.group : 'Регистрация'}}</span>
       </div>
       <div ref="fields" class="fields">
-        <p v-if="online" class="hint">Полная карточка и рассылка требуют расширения API. В этом режиме доступно только заполнение без сохранения.</p>
-        <p v-else-if="writable" class="hint">Деморежим · данные хранятся до перезагрузки. Без отправки карточка доступна только регистратору.</p>
+        <p v-if="online && !connected" class="hint">Полная карточка и рассылка требуют расширения API. В этом режиме доступно только заполнение без сохранения.</p>
+        <p v-else-if="writable && !online" class="hint">Деморежим · данные хранятся до перезагрузки. Без отправки карточка доступна только регистратору.</p>
+        <p v-if="busy" class="hint">Обмен данными с сервером…</p>
         <p role="alert" v-if="error && !dialog">{{error}}</p>
         <fieldset :disabled="!writable">
           <div class="grid registration">
@@ -205,7 +276,8 @@ function saveResolution() {
       <Attachments type="Входящий документ" :files="files" :readonly="!writable" @change="files=$event"/>
     </div>
     <Modal v-if="dialog==='send' || dialog==='extend'" :title="dialog==='extend'?'Добавить получателей':'Отправка на ознакомление'" @close="dialog=undefined; error=''">
-      <div class="popup">
+      <div class="popup" :inert="busy">
+        <p v-if="busy">Отправка…</p>
         <template v-if="dialog==='extend'">
           <p>Уже отправлено · {{data.recipients.map(userName).join(', ')}}</p>
           <ReviewerFields v-model="extra" label="Новые получатели" search-label="Найти получателя" :limit="0"/>

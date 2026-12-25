@@ -6,14 +6,14 @@ import { documents, formatDate, now, allDocuments, type DocumentRow } from '../d
 import { myStep, fetchWorkflow, owner, pending } from '../workflow'
 import { accessLost, me, online, pages } from '../users'
 import { unread } from '../incoming'
-import { fromServer } from '../server'
+import { fromServer, refreshWorkspace } from '../server'
 
 defineEmits<{open:[row:DocumentRow]}>()
 now.value = Date.now()
 const timer = window.setInterval(() => { now.value = Date.now() }, 30000)
 const poll = online ? window.setInterval(() => {
   if (!document.hidden && !document.querySelector('dialog[open]')) void load()
-},120000) : undefined
+},me.value?.delo_backend ? 15000 : 120000) : undefined
 onUnmounted(() => {
   clearInterval(timer)
   clearInterval(poll)
@@ -26,6 +26,7 @@ async function load() {
   loading.value = true
   failed.value = false
   try {
+    if (account.delo_backend) return await refreshWorkspace()
     const reviews = await pages('/documents','documents',{section:'review'})
     if (account !== me.value) return
     const known = new Set(allDocuments.value.map(row => row.remoteId))

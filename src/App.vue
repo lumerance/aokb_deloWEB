@@ -97,7 +97,7 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
 
   <template v-if="me">
   <IncomingCard v-if="dialog==='incoming' && canCreateProject" @close="dialog=null" @saved="openCard" />
-  <IncomingCard v-else-if="current && canView(current) && !online && current.section==='inbox' && current.kind==='Входящие'"
+  <IncomingCard v-else-if="current && canView(current) && (!online || current.incoming) && current.section==='inbox' && current.kind==='Входящие'"
     :key="current.id" :row="current" @close="current=undefined" @saved="openCard" />
   <DocumentCard v-else-if="current && canView(current)" :row="current" @close="current = undefined" @update="updateCard" />
   <Registration v-else-if="dialog === 'project' && canCreateProject" @close="dialog = null" @created="created" />

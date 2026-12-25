@@ -1,0 +1,137 @@
+"""Transactional access, approval and authentication checks on a disposable DB."""
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import tempfile
+import unittest
+
+from backup import backup
+from documents import documents
+from storage import Problem, authenticated, connect, directory, initialize, login, uid
+
+
+class BackendTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.source = Path(folder.name)/'test.sqlite3'
+        self.db = connect(self.source)
+        self.addCleanup(self.db.close)
+        self.password = uid()
+        initialize(self.db, lambda: self.password)
+        self.admin = self.db.execute('SELECT * FROM users').fetchone()
+        self.clerk = self.user('clerk', 'clerk')
+        self.first = self.user('first')
+        self.second = self.user('second')
+        self.pending = self.user('pending')
+        self.date = datetime.now(timezone.utc).date().isoformat()
+        self.deadline = datetime.now(timezone.utc)+timedelta(days=1)
+
+    def user(self, name, role='user'):
+        with self.db:
+            profile = directory(self.db, self.admin, '', 'POST', ['admin', 'users'],
+                                dict(full_name=name, username=name, password=self.password, role=role), {})
+        return self.db.execute('SELECT * FROM users WHERE id=?', (profile['id'],)).fetchone()
+
+    def call(self, actor, method, path, body=None, query=None, files=None):
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            return documents(self.db, actor, method, path.split('/'), body or {}, query or {}, files or [])
+
+    def denied(self, status, *args, **kwargs):
+        with self.assertRaises(Problem) as failure:
+            self.call(*args, **kwargs)
+        self.assertEqual(failure.exception.status, status)
+
+    def test_rounds(self):
+        people = [self.first, self.second, self.pending]
+        reviewers = [dict(user_id=p['id'], due_at=self.deadline.isoformat()) for p in people]
+        create = dict(group='Заявки', subject='Заявка', date=self.date, due=self.deadline.date().isoformat(),
+                      section='projects', initiator_id=self.admin['id'], draft_reviewers=[p['id'] for p in people])
+        self.denied(403, self.first, 'POST', 'documents', create)
+        doc = self.call(self.clerk, 'POST', 'documents', create)
+        self.assertEqual(doc['initiator_id'], self.clerk['id'])
+        path = 'documents/'+doc['id']
+        first = self.call(self.clerk, 'POST', path+'/attachments', query={'revision': 1}, files=[('a.txt', b'old')])
+        old = path+'/attachments/'+first['attachment']['id']
+        self.denied(404, self.first, 'GET', old)
+        start = dict(revision=2, mode='parallel', reviewers=reviewers)
+        doc = self.call(self.clerk, 'POST', path+'/workflow', start)
+        for url in (path, old, path+'/workflow', path+'/versions', path+'/history'):
+            self.denied(404, self.admin, 'GET', url)
+        self.assertEqual(self.call(self.admin, 'GET', 'documents')['total'], 0)
+        self.call(self.second, 'POST', 'documents/read', dict(document_ids=[doc['id']], unread=False))
+        self.assertTrue(self.call(self.clerk, 'GET', path)['workflow']['steps'][1]['first_viewed_at'])
+        vote = [path+'/workflow/'+step['id']+'/decision' for step in doc['workflow']['steps']]
+        self.denied(403, self.second, 'POST', vote[0], dict(revision=3, decision='approve'))
+        self.denied(422, self.first, 'POST', vote[0], dict(revision=3, decision='reject', comment=' '))
+        self.call(self.first, 'POST', vote[0], dict(revision=3, decision='approve_with_comment', comment='Точка'))
+        self.denied(409, self.second, 'POST', vote[1], dict(revision=3, decision='approve'))
+        self.denied(422, self.clerk, 'POST', path+'/actions', dict(revision=4, action='new_version'))
+        self.call(self.second, 'POST', vote[1], dict(revision=4, decision='reject', comment='Сумма'))
+        self.call(self.clerk, 'POST', path+'/actions', dict(revision=5, action='new_version'))
+        self.call(self.clerk, 'DELETE', old, query={'revision': 6})
+        new = self.call(self.clerk, 'POST', path+'/attachments', query={'revision': 7}, files=[('b.txt', b'new')])
+        self.assertEqual(self.call(self.first, 'GET', old), b'old')
+        self.denied(404, self.first, 'GET', path+'/attachments/'+new['attachment']['id'])
+        self.assertEqual(self.call(self.first, 'GET', 'documents', query=dict(q='new', search_in='files'))['total'], 0)
+        self.denied(409, self.pending, 'POST', vote[2], dict(revision=5, decision='approve'))
+        self.denied(422, self.clerk, 'POST', path+'/workflow', dict(start, revision=8))
+        doc = self.call(self.clerk, 'POST', path+'/workflow', dict(start, revision=8, reviewers=reviewers[1:]))
+        self.assertEqual(doc['workflow']['steps'][0]['source_version_number'], 1)
+        self.assertEqual(self.call(self.first, 'GET', old), b'old')
+        for person, step in zip(people[1:], doc['workflow']['steps'][1:]):
+            doc = self.call(person, 'POST', path+'/workflow/'+step['id']+'/decision',
+                            dict(revision=doc['revision'], decision='approve'))
+        self.assertEqual(doc['status'], 'Согласован')
+
+    def test_receipts(self):
+        card = dict(correspondents=[], instructions=[], recipients=[self.first['id'], self.second['id']],
+                    deliveries=[dict(userId=self.pending['id'])])
+        data = dict(group='Входящие документы', date=self.date, subject='Письмо', incoming=card, send=True)
+        self.denied(422, self.clerk, 'POST', 'incoming', data, files=[('a.txt', b'file'), ('../x', b'')])
+        self.assertEqual(self.call(self.clerk, 'GET', 'documents')['total'], 0)
+        doc = self.call(self.clerk, 'POST', 'incoming', data, files=[('a.txt', b'file')])
+        path = 'documents/'+doc['id']
+        self.denied(404, self.pending, 'GET', path)
+        self.denied(409, self.clerk, 'POST', path+'/incoming', dict(data, revision=1))
+        for _ in range(2):
+            self.call(self.first, 'POST', 'documents/read', dict(document_ids=[doc['id']], unread=False))
+        second = self.call(self.second, 'GET', path)
+        self.assertTrue(second['unread'])
+        self.assertEqual(len(second['incoming']['deliveries']), 1)
+        extended = self.call(self.clerk, 'POST', path+'/distribute', dict(revision=1, recipients=[self.pending['id']]))
+        self.assertTrue(extended['incoming']['deliveries'][0]['readAt'])
+        self.assertEqual(len(extended['incoming']['deliveries']), 3)
+
+    def test_backup(self):
+        with self.db:
+            login(self.db, dict(username='clerk', password=self.password), 'local')
+        data = dict(group='Входящие документы', date=self.date, subject='Письмо', send=False,
+                    incoming=dict(correspondents=[], instructions=[], recipients=[]))
+        self.call(self.clerk, 'POST', 'incoming', data, files=[('a.txt', b'content')])
+        target = self.source.with_name('backup.sqlite3')
+        backup(self.source, target)
+        restored = connect(target)
+        self.addCleanup(restored.close)
+        self.assertEqual(restored.execute('SELECT content FROM files').fetchone()[0], b'content')
+        self.assertEqual(restored.execute('SELECT COUNT(*) FROM sessions').fetchone()[0], 0)
+        with self.assertRaises(FileExistsError):
+            backup(self.source, target)
+
+    def test_sessions(self):
+        data = dict(username='clerk', password=self.password)
+        path = ['admin', 'users', self.clerk['id']]
+        with self.db:
+            key = login(self.db, data, 'local')['access_token']
+            self.assertEqual(authenticated(self.db, key)['id'], self.clerk['id'])
+            directory(self.db, self.admin, '', 'PATCH', path+['registration-permissions'], dict(groups=[]), {})
+            self.assertEqual(directory(self.db, authenticated(self.db, key), key, 'GET', ['catalog'], {}, {})['groups'], [])
+            directory(self.db, self.admin, '', 'POST', path+['password'], dict(new_password=uid()), {})
+            with self.assertRaises(Problem):
+                authenticated(self.db, key)
+            with self.assertRaises(Problem):
+                login(self.db, data, 'local')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { admin, accounts, createUser, errorText, me, online, refreshUsers, roles, storageWarning, updateUser, type Account, type NewUser, type Role } from '../users'
+import { admin, connected, accounts, createUser, errorText, me, online, refreshUsers, roles, storageWarning, updateUser, type Account, type NewUser, type Role } from '../users'
 import AccountAction from './AccountAction.vue'
 import {recordEvent} from '../audit'
 import PasswordChange from './PasswordChange.vue'
@@ -94,7 +94,7 @@ function changeRole(user: Account, event: Event) {
       <form @submit.prevent="submit">
         <label class="field">ФИО<input v-model.trim="form.full_name" maxlength="200" required autofocus /></label>
         <label class="field">Логин<input v-model.trim="form.username" pattern="[A-Za-z0-9_.\-]{3,80}" minlength="3" maxlength="80" title="От 3 до 80 символов. Латинские буквы, цифры, точка, дефис или подчеркивание" required /></label>
-        <template v-if="!online">
+        <template v-if="!online || connected">
           <label class="field">Должность<input v-model.trim="form.position" maxlength="160"/></label>
           <label class="field">Подразделение<input v-model.trim="form.department" maxlength="160"/></label>
         </template>

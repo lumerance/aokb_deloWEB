@@ -6,3 +6,4 @@
 !public/
 !src/
 !nginx.conf
+!backend/*.py

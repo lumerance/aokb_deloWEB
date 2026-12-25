@@ -7,10 +7,13 @@
     "dev": "vite",
     "typecheck": "vue-tsc --noEmit",
     "build": "npm run typecheck && vite build",
+    "build:server": "npm run typecheck && vite build --mode server --outDir dist-server",
+    "serve": "python3 backend/server.py",
     "preview": "vite preview",
     "test": "playwright test",
     "test:api": "playwright test -c playwright.api.config.ts",
-    "offline": "npm run build && node scripts/offline.mjs"
+    "offline": "npm run build && node scripts/offline.mjs",
+    "test:server": "playwright test -c playwright.server.config.ts"
   },
   "dependencies": {
     "@lucide/vue": "^1.95.0",

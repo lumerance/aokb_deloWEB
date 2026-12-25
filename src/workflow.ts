@@ -1,4 +1,4 @@
-import { online, request, asList, me, activeUsers, userName } from './users'
+import { connected, online, request, asList, me, activeUsers, userName } from './users'
 import {recordEvent} from './audit'
 import type { DocumentRow } from './documents'
 
@@ -68,7 +68,8 @@ export function parseWorkflow(data:any,prior?:Workflow):Workflow|undefined {
       const decision = s.decision ?? ({approved:'approve',rejected:'reject'} as Record<string,string>)[s.status]
       const remark = decision === 'approve' && s.comment?.startsWith(remarkPrefix)
       const first_viewed_at = s.first_viewed_at || s.viewed_at || s.read_at || previous?.first_viewed_at
-      return {...s, id, first_viewed_at, decision:remark || decision==='approve_with_comment' ? 'remark' : decision,
+      const votes = s.history?.map((v:any) => v.decision==='approve_with_comment' ? {...v,decision:'remark'} : v)
+      return {...s, history:votes, id, first_viewed_at, decision:remark || decision==='approve_with_comment' ? 'remark' : decision,
         comment:remark ? s.comment.slice(remarkPrefix.length) : s.comment,
         viewed:Boolean(s.viewed || first_viewed_at || previous?.viewed)}
     })
@@ -81,10 +82,11 @@ export function parseWorkflow(data:any,prior?:Workflow):Workflow|undefined {
 
 export async function syncWorkflow(row: DocumentRow, submitted = false) {
   if (!online) return
-  const [detail, flow] = await Promise.all([request(docUrl(row)),fetchWorkflow(row)])
+  const [detail, remote] = await Promise.all([request(docUrl(row)),connected.value ? undefined : fetchWorkflow(row)])
+  const flow = connected.value ? parseWorkflow(detail) : remote
   const doc = detail?.document ?? detail
   if (!Number.isInteger(doc?.revision)) throw Error('Не удалось получить ревизию документа')
-  if (row.flow?.draft && !submitted) {
+  if (!connected.value && row.flow?.draft && !submitted) {
     if (row.revision !== doc.revision) throw Error('Версия изменилась. Обновите список документов.')
     return detail
   }
@@ -98,6 +100,12 @@ export async function syncWorkflow(row: DocumentRow, submitted = false) {
   row.status = doc.status ?? row.status
   row.assignee_id = doc.initiator_id ?? doc.assignee_id ?? row.assignee_id
   row.flow = flow
+  if (connected.value) {
+    row.date = doc.date
+    row.deadline = doc.deadline
+    row.draftReviewers = doc.draft_reviewers
+    row.unread = doc.unread
+  }
   return detail
 }
 
@@ -105,7 +113,7 @@ export async function markViewed(row: DocumentRow) {
   if (row.flow?.draft || row.flow?.closed) return
   const step = row.flow?.steps.find(s => s.user_id === me.value?.id)
   if (!step || step.viewed) return
-  if (online) await request('/documents/read','POST',{document_ids:[row.remoteId],unread:false})
+  if (online) await request('/documents/read','POST',{document_ids:[row.remoteId],unread:false,version_number:connected.value ? row.versionNumber : undefined})
   step.viewed = true
   step.first_viewed_at = new Date().toISOString()
   row.unread = false
@@ -152,8 +160,8 @@ export async function decide(row: DocumentRow, step: Step, decision: Decision, t
   if (decision !== 'approve' && !comment) throw Error('Введите примечание')
   if (online) {
     await request(docUrl(row) + '/workflow/' + encodeURIComponent(step.id) + '/decision','POST',
-      {revision:row.revision,decision:decision === 'remark' ? 'approve' : decision,
-        comment:decision === 'remark' ? remarkPrefix + comment : comment})
+      {revision:row.revision,decision:decision === 'remark' ? (connected.value ? 'approve_with_comment' : 'approve') : decision,
+        comment:!connected.value && decision === 'remark' ? remarkPrefix + comment : comment})
     return syncWorkflow(row)
   }
   recordEvent('decision')

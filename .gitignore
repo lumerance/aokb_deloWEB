@@ -5,3 +5,10 @@ dist/
 .DS_Store
 playwright-report/
 test-results/
+
+/data/
+.env
+__pycache__/
+*.sqlite*
+/dist-server/
+/DeloAOKB-server.zip

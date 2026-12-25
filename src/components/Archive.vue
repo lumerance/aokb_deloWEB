@@ -82,7 +82,7 @@ async function fill(target:number) {
         if (!current()) return
         const local = allDocuments.value.find(r=>r.remoteId===item.id)
         const candidate = fromServer(item,account)
-        if (candidate.section!=='inbox' || candidate.restricted) {
+        if (!account.delo_backend && (candidate.section!=='inbox' || candidate.restricted)) {
           try { candidate.flow = await fetchWorkflow(candidate) }
           catch (e) {
             if (accessLost(e)) continue
@@ -92,7 +92,7 @@ async function fill(target:number) {
         }
         if (!canView(candidate)) continue
         // Preserve drafts, files and version snapshots held in the current session.
-        const row = local && Number.isInteger(candidate.revision) && local.revision === candidate.revision && local.assignee_id === candidate.assignee_id
+        const row = !account.delo_backend && local && Number.isInteger(candidate.revision) && local.revision === candidate.revision && local.assignee_id === candidate.assignee_id
           ? local : candidate
         if (row===local && !row.flow?.draft) row.flow = candidate.flow
         const visible = visibleDocument(row)
@@ -155,7 +155,7 @@ search()
           <select class="control" v-model="form[field]"><option value="">Все сотрудники</option><option v-for="[id,name] in people" :key="id" :value="id">{{ name }}</option></select>
         </label>
         <label v-if="online">Область поиска<select class="control" v-model="form.scope">
-          <option value="metadata">Реквизиты</option><option value="files">Содержимое файлов</option><option value="all">Реквизиты и файлы</option>
+          <option value="metadata">Реквизиты</option><option value="files">{{me?.delo_backend ? 'Имя файла и текст TXT, MD, CSV (до 1 МБ)' : 'Содержимое файлов'}}</option><option value="all">Реквизиты и файлы</option>
         </select></label>
         <div class="actions"><button type="button" class="action" @click="reset">Сбросить</button><button class="action active">Найти документы</button></div>
       </fieldset>

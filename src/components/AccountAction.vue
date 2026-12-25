@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref} from 'vue'
-import {accounts,admin,me,online,persist,errorText,updateUser,type Account} from '../users'
+import {accounts,admin,me,connected,request,online,persist,errorText,updateUser,type Account} from '../users'
 import {allDocuments} from '../documents'
 import {listGroups,permissions,savePermissions} from '../catalog'
 import {recordEvent} from '../audit'
@@ -16,14 +16,16 @@ const error=ref('')
 const names=ref<string[]>([])
 const selected=ref<string[]>([])
 const ready=ref(false)
+const password=ref('')
+const repeat=ref('')
 const linked=computed(()=>allDocuments.value.some(r=>r.assignee_id===props.user.id ||
   r.incoming?.recipients.includes(props.user.id) || r.incoming?.instructions.some(t=>t.executors.includes(props.user.id)) ||
   r.draftReviewers?.includes(props.user.id) || [r,...r.previous??[]].some(v=>v.flow?.steps.some(s=>s.user_id===props.user.id))))
 const self=computed(()=>me.value?.id===props.user.id)
 const allowed=computed(()=>admin.value && !busy.value && (
-  props.action==='edit' ? !online && !!profile.full_name :
-  !self.value && (props.action==='block' || (props.action==='remove' && !online && !linked.value) ||
-    (props.action==='permissions' && ready.value))))
+  props.action==='edit' ? (!online || connected.value) && !!profile.full_name :
+  !self.value && (props.action==='block' || (props.action==='remove' && (!online || connected.value) && !linked.value) ||
+    (props.action==='reset' && connected.value) || (props.action==='permissions' && ready.value))))
 async function load() {
   if (props.action!=='permissions') return
   busy.value=true
@@ -42,12 +44,20 @@ async function submit() {
   busy.value=true
   error.value=''
   try {
-    if (props.action==='block') await updateUser(props.user,{active:!props.user.active})
+    const url='/admin/users/'+encodeURIComponent(props.user.id)
+    if (connected.value && props.action==='reset') {
+      if (password.value!==repeat.value) throw Error('Пароли не совпадают')
+      await request(url+'/password','POST',{new_password:password.value})
+    } else if (connected.value && props.action==='edit') {
+      await request(url,'PATCH',profile)
+      if (self.value) Object.assign(me.value!,profile)
+    } else if (connected.value && props.action==='remove') await request(url,'DELETE')
+    else if (props.action==='block') await updateUser(props.user,{active:!props.user.active})
     else if (props.action==='permissions') await savePermissions(props.user,selected.value)
     else if (props.action==='edit' && !online) {
       Object.assign(props.user,profile)
       persist()
-    } else if (props.action==='remove' && !online && !linked.value) {
+    } else if (props.action==='remove' && (!online || connected.value) && !linked.value) {
       accounts.value=accounts.value.filter(a=>a.id!==props.user.id)
       persist()
     } else return
@@ -62,12 +72,12 @@ async function submit() {
     <form @submit.prevent="submit">
       <p><b>{{user.full_name}}</b> · {{user.username}}</p>
       <template v-if="action==='edit'">
-        <fieldset :disabled="online || busy">
+        <fieldset :disabled="(online && !connected) || busy">
           <label class="field">ФИО<input v-model.trim="profile.full_name" required maxlength="200"></label>
           <label class="field">Должность<input v-model.trim="profile.position" maxlength="160"></label>
           <label class="field">Подразделение<input v-model.trim="profile.department" maxlength="160"></label>
         </fieldset>
-        <p v-if="online">API позволяет изменить только роль и активность. Профиль открыт для чтения.</p>
+        <p v-if="online && !connected">API позволяет изменить только роль и активность. Профиль открыт для чтения.</p>
       </template>
       <template v-else-if="action==='permissions'">
         <p>Типы документов, доступные сотруднику для регистрации. Для создания проектов нужна роль администратора или делопроизводителя.</p>
@@ -79,15 +89,17 @@ async function submit() {
       </template>
       <p v-else-if="action==='block'">{{user.active?'Заблокировать доступ сотрудника? Его решения останутся в истории.':'Восстановить доступ сотрудника?'}}</p>
       <template v-else-if="action==='remove'">
-        <p v-if="online">В текущем API удаление не предусмотрено. Для прекращения доступа заблокируйте учётную запись.</p>
+        <p v-if="online && !connected">В текущем API удаление не предусмотрено. Для прекращения доступа заблокируйте учётную запись.</p>
         <p v-else-if="linked">Сотрудник связан с документами. Сохраните историю, заблокировав учётную запись вместо удаления.</p>
+        <p v-else-if="connected">Удалить учётную запись? Отменить удаление нельзя.</p>
         <p v-else>Удалить эту демонстрационную запись из браузера? Отменить удаление нельзя.</p>
       </template>
       <template v-else-if="action==='reset'">
-        <p>Сброс пароля другого сотрудника недоступен. В API предусмотрена только смена собственного пароля. Деморежим пароли не хранит.</p>
-        <fieldset disabled>
-          <label class="field">Временный пароль<input type="password" autocomplete="new-password"></label>
-          <label class="field">Подтверждение<input type="password" autocomplete="new-password"></label>
+        <p v-if="!connected">Сброс пароля другого сотрудника недоступен. В API предусмотрена только смена собственного пароля. Деморежим пароли не хранит.</p>
+        <p v-else>Минимум 12 символов. Сеансы сотрудника будут завершены.</p>
+        <fieldset :disabled="!connected || busy">
+          <label class="field">Новый пароль<input v-model="password" required minlength="12" maxlength="256" type="password" autocomplete="new-password"></label>
+          <label class="field">Подтверждение<input v-model="repeat" required maxlength="256" type="password" autocomplete="new-password"></label>
         </fieldset>
       </template>
       <p v-if="error" role="alert">{{error}} <button v-if="action==='permissions' && !ready" type="button" class="action" @click="load">Повторить</button></p>

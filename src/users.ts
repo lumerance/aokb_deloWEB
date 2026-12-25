@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 export const roles = { admin: 'Администратор', clerk: 'Делопроизводитель', user: 'Пользователь', viewer: 'Наблюдатель' }
 export type Role = keyof typeof roles
 export interface UserOption { id: string; username: string; full_name: string; position?: string; department?: string; active?:boolean }
-export interface Account extends UserOption { role: Role; active: boolean; allowedGroups?:string[] }
+export interface Account extends UserOption { delo_backend?:boolean; role: Role; active: boolean; allowedGroups?:string[] }
 export type NewUser = Omit<Account, 'id' | 'active'> & { password: string }
 
 const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '')
@@ -28,6 +28,7 @@ export const accounts = ref<Account[]>(online ? [] : demoAccounts())
 const directory = ref<UserOption[]>([])
 export const activeUsers = computed(() => online ? directory.value.filter(u => u.active !== false) : accounts.value.filter(a => a.active))
 export const me = ref<Account | undefined>(online ? undefined : accounts.value[0])
+export const connected = computed(() => !!me.value?.delo_backend)
 export const admin = computed(() => me.value?.role === 'admin')
 export const canCreateProject = computed(() => me.value?.active !== false && (admin.value || me.value?.role === 'clerk'))
 export const writable = computed(() => !!me.value && me.value.role !== 'viewer')
@@ -49,8 +50,8 @@ export async function request(path: string, method = 'GET', body?: unknown) {
   const started = session
   const headers = new Headers()
   if (token) headers.set('Authorization', 'Bearer ' + token)
-  if (body !== undefined) headers.set('Content-Type', 'application/json')
-  const res = await fetch(base + path, { method, headers, body: JSON.stringify(body), cache: 'no-store' })
+  if (body !== undefined && !(body instanceof FormData)) headers.set('Content-Type', 'application/json')
+  const res = await fetch(base + path, { method, headers, body: body instanceof FormData ? body : JSON.stringify(body), cache: 'no-store' })
   const data = await res.json().catch(() => null)
   if (started !== session) throw Error('Сеанс завершён')
   if (!res.ok) {
@@ -120,7 +121,7 @@ export async function createUser(input: NewUser) {
   const {username, full_name, role} = input
   if (accounts.value.some(u => u.username.toLowerCase() === username.toLowerCase())) throw Error('Этот логин уже занят')
   if (online) {
-    await request('/admin/users','POST',{username,full_name,role,password:input.password})
+    await request('/admin/users','POST',{username,full_name,role,password:input.password,...(connected.value ? {position:input.position,department:input.department} : {})})
   } else {
     const id = 'demo-' + Date.now()
     accounts.value.push({id, username, full_name, role, active:true,position:input.position,department:input.department})

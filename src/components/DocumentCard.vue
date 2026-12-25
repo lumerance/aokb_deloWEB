@@ -37,7 +37,7 @@ async function refresh() {
   error.value = ''
   loading.value = true
   try {
-    if (online && !props.row.flow?.closed) {
+    if (online && (me.value?.delo_backend || !props.row.flow?.closed)) {
       const detail = await syncWorkflow(props.row)
       if (!canView(props.row)) return
       await readFiles(props.row,detail)

@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, onMounted } from 'vue'
 import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import { dateAt, allDocuments, formatDate, type DocumentRow } from '../documents'
-import { me, canCreateProject, online, errorText, userName } from '../users'
+import { me, connected, canCreateProject, online, errorText, userName } from '../users'
 import { createDocument, updateDocument } from '../server'
 import { accepted, owner, participants, start, stepName, timestamp, syncWorkflow } from '../workflow'
 import { saveFiles } from '../attachments'
@@ -104,6 +104,7 @@ async function submit(send:boolean) {
       due:deadline.value.slice(0,10) || date.value,details:{description:description.value.trim(),note:note.value.trim()},
       draftReviewers:repeat ? undefined : [...reviewers.value],
     }
+    const existing = !!saved.value
     if (!saved.value) {
       const row:DocumentRow = {...changes,assignee_id:initiator.id,id:number.value,restricted:true,kind:'Проекты',
         group:group.value,sender:initiator.full_name,files:[],section:'projects',status:'Черновик',unread:true,resolution:''}
@@ -117,9 +118,10 @@ async function submit(send:boolean) {
     const row = saved.value
     if (online) {
       if (!row.revision) await syncWorkflow(row)
-      if (row.subject !== changes.subject || row.due !== changes.due) {
+      if ((connected.value && existing) || row.subject !== changes.subject || row.due !== changes.due) {
         progress.value = 'Сохранение реквизитов…'
-        await updateDocument(row,{subject:changes.subject,due:changes.due})
+        const extra = connected.value ? {...changes.details,date:changes.date,deadline:changes.deadline,draft_reviewers:changes.draftReviewers} : {}
+        await updateDocument(row,{subject:changes.subject,due:changes.due,...extra})
       }
       Object.assign(row,changes)
       await saveFiles(row,files.value,message => progress.value = message)
@@ -187,7 +189,7 @@ async function submit(send:boolean) {
               <p v-for="id in reviewers" :key="id">{{ userName(id) }}</p>
               <p v-for="s in carried" :key="s.user_id">{{ stepName(s) }} · согласовано в версии {{ s.source_version_number }}</p>
             </template>
-            <p class="hint" v-if="online">До отправки список визирующих и точное время хранятся в этой вкладке. Содержание и примечание недоступны на сервере. Вложения загружаются при сохранении или отправке.</p>
+            <p class="hint" v-if="online && !connected">До отправки список визирующих и точное время хранятся в этой вкладке. Содержание и примечание недоступны на сервере. Вложения загружаются при сохранении или отправке.</p>
             <p class="hint" v-else>Демонстрационный режим. Проект и вложения доступны до перезагрузки страницы.</p>
           </fieldset>
         </form>
@@ -205,7 +207,7 @@ async function submit(send:boolean) {
         <h4>Вложения ({{ files.length }}) · {{ total }}</h4>
         <p v-for="(file,i) in files" :key="i">{{ file.name }} · {{ fileSize(file.size) }}</p>
         <p v-if="!files.length">Файлы не приложены.</p>
-        <p v-if="online && (description.trim() || note.trim())" role="alert">Содержание и примечание сохранятся только в этой вкладке. Визирующие получат название и файлы.</p>
+        <p v-if="online && !connected && (description.trim() || note.trim())" role="alert">Содержание и примечание сохранятся только в этой вкладке. Визирующие получат название и файлы.</p>
         <p class="hint">После отправки изменить реквизиты и файлы этой версии будет нельзя.</p>
         <div class="actions">
           <button class="action" @click="confirming=false">Вернуться к проекту</button>

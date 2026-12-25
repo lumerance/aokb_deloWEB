@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { confirmRead, refreshWorkspace } from '../server'
 import { acknowledge, unread, incomingStatus } from '../incoming'
-import { canCreateProject, errorText, me, online, request, userName } from '../users'
+import { canCreateProject, errorText, me, online, userName } from '../users'
 import { computed, ref, watch } from 'vue'
 import {
   dateAt, documents, formatDate, includesText, inSection, inFilter, sections, statuses,
@@ -64,12 +65,19 @@ async function markRead() {
     if (!online) batch.forEach(acknowledge)
     else for (let i=0;i<batch.length;i+=100) {
       const part=batch.slice(i,i+100)
-      await request('/documents/read','POST',{document_ids:part.map(r=>r.remoteId),unread:false})
-      for (const row of part) row.unread=false
+      await confirmRead(part)
     }
     checked.value=[]
   } catch(e) { error.value=errorText(e) }
   finally { marking.value=false }
+}
+async function refreshList() {
+  checked.value=[]
+  sort.value='date'
+  desc.value=true
+  error.value=''
+  try { await refreshWorkspace() }
+  catch(e) { error.value=errorText(e) }
 }
 function printList() { window.print() }
 </script>
@@ -80,7 +88,7 @@ function printList() { window.print() }
       <button v-if="incoming && canCreateProject" class="action active" @click="$emit('register')">Входящий документ</button>
       <button class="action" :disabled="marking || !pending.length" @click="markRead">Отметить ознакомление</button>
       <button class="action" @click="printList">Печать</button>
-      <button class="action" @click="checked = []; sort = 'date'; desc = true">Обновить</button>
+      <button class="action" @click="refreshList">Обновить</button>
     </div>
     <p v-if="error" role="alert">{{error}}</p>
     <div class="tabs">
