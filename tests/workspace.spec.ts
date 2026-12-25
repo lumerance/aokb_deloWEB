@@ -3,10 +3,10 @@ import { test, expect, type Page } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
-  await expect(page.locator('section')).toHaveCount(3)
+  await expect(page.locator('section')).toHaveCount(4)
 })
 
-test('рабочее место показывает три блока по центру и компактную шапку', async ({ page }) => {
+test('рабочее место показывает четыре блока по центру и компактную шапку', async ({ page }) => {
   await expect(page).toHaveTitle('ДелоАОКБ')
   await expect(page.locator('footer')).toHaveCount(0)
   await expect(page.locator('body')).not.toContainText(/Электронные Офисные Системы|версия 19\.6/i)
@@ -17,7 +17,7 @@ test('рабочее место показывает три блока по це
     const positions = await page.locator('section').evaluateAll(elements =>
       elements.map(element => element.getBoundingClientRect()))
     expect(new Set(positions.map(col => col.y)).size).toBe(1)
-    expect(Math.abs(positions[0].left - (width - positions[2].right))).toBeLessThan(1)
+    expect(Math.abs(positions[0].left - (width - positions[3].right))).toBeLessThan(1)
     expect(positions[0].left).toBeGreaterThan(width * .05)
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width)
     const header = await page.locator('header').boundingBox()
@@ -84,7 +84,7 @@ test('настройка главной страницы', async ({ page }) => {
   await page.getByText('Настройка главной страницы').click()
   await page.getByLabel('На визирование').uncheck()
   await page.getByText('Сохранить').click()
-  await expect(page.locator('section')).toHaveCount(2)
+  await expect(page.locator('section')).toHaveCount(3)
 })
 
 test('мои документы, переключение DOCX и PDF, загрузка и удаление файлов', async ({page}) => {

@@ -2,9 +2,10 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Bell } from '@lucide/vue'
 import DropMenu from './DropMenu.vue'
-import { documents, now, allDocuments, type DocumentRow } from '../documents'
+import { documents, formatDate, now, allDocuments, type DocumentRow } from '../documents'
 import { myStep, fetchWorkflow, owner, pending } from '../workflow'
 import { accessLost, me, online, pages } from '../users'
+import { unread } from '../incoming'
 import { fromServer } from '../server'
 
 defineEmits<{open:[row:DocumentRow]}>()
@@ -66,6 +67,7 @@ const reminders = computed(() => documents.value.flatMap(row => {
     left <= 86400000 ? 'Остались сутки или меньше' : 'До'
   return [{row,time,status,urgent:left<=86400000,late:left<=0}]
 }).sort((a,b) => a.time-b.time))
+const mail = computed(()=>documents.value.filter(r=>r.incoming && unread(r)))
 const first = computed(() => reminders.value[0])
 const urgent = computed(() => reminders.value.filter(r => r.urgent))
 const notice = ref<(typeof reminders.value)[number]>()
@@ -84,7 +86,14 @@ const format = (time:number) => new Date(time).toLocaleString('ru-RU',{dateStyle
     <DropMenu label="Напоминания" @click="notice=undefined">
       <template #trigger>
         <Bell :size="19"/>
-        <b v-if="reminders.length" :class="{urgent:first?.urgent}">{{ reminders.length }}</b>
+        <b v-if="reminders.length || mail.length" :class="{urgent:first?.urgent}">{{ reminders.length + mail.length }}</b>
+      </template>
+      <template v-if="mail.length">
+        <div class="heading">Входящие на ознакомление</div>
+        <button v-for="row in mail" :key="row.id" @click="$emit('open',row)">
+          {{ row.id }} · {{ row.subject }}
+          <small v-if="row.due">План {{ formatDate(row.due) }}</small>
+        </button>
       </template>
       <div class="heading">Сроки ознакомления</div>
       <p v-if="loading">Загрузка…</p>

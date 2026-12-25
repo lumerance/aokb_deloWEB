@@ -1,0 +1,285 @@
+<script setup lang="ts">
+import { computed, reactive, ref, shallowRef, toRaw } from 'vue'
+import { Plus, X, History } from '@lucide/vue'
+import { allDocuments, dateAt, groups, type DocumentRow } from '../documents'
+import { activeUsers, canCreateProject, errorText, me, online, userName } from '../users'
+import { acknowledge, correspondent, distribute, incomingStatus, instruction, unread, type Incoming } from '../incoming'
+import { recordEvent } from '../audit'
+import { timestamp } from '../workflow'
+import Attachments from './Attachments.vue'
+import Modal from './Modal.vue'
+import ReviewerFields from './ReviewerFields.vue'
+
+const props=defineProps<{row?:DocumentRow}>()
+const emit=defineEmits<{close:[]; saved:[row:DocumentRow]}>()
+const actor=me.value!
+const original=props.row
+const owner=computed(()=>canCreateProject.value && me.value===actor && (!original || original.assignee_id===actor.id))
+const sent=computed(()=>!!original?.incoming?.deliveries.length)
+const editing=ref(!original)
+const writable=computed(()=>owner.value && editing.value && !sent.value)
+const files=shallowRef([...(original?.files ?? [])])
+let fileList=files.value
+const base=reactive({
+  id:original?.id ?? '', date:original?.date ?? dateAt(), due:original?.due ?? '',
+  subject:original?.subject ?? '',group:original?.group ?? 'Входящие документы'
+})
+const data=reactive<Incoming>(original?.incoming ? structuredClone(toRaw(original.incoming)) : {
+  copy:'1', access:'Общий', fact:'', composition:'',delivery:'',postalNumber:'',
+  correspondents:[{...correspondent(),name:original?.sender ?? ''}],
+  content:'', rubrics:'', links:'', note:'', covering:'', addressees:'',
+  instructions:original?.resolution ? [{...instruction(),author:original.author ?? '',text:original.resolution,plan:original.due}] : [],
+  recipients:[],deliveries:[]
+})
+const types=[...new Set([base.group,'Входящие документы',...groups.filter(g=>g.startsWith('Входящие'))])]
+const dialog=ref<'send'|'leave'|'journal'|'resolution'|'extend'>()
+const error=ref('')
+const fields=ref<HTMLElement>()
+const extra=ref<string[]>([])
+const recipients=computed(()=>sent.value ? extra.value.filter(id=>!data.recipients.includes(id)) : data.recipients)
+const journal=computed(()=>original?.incoming?.deliveries.filter(d=>owner.value || d.userId===actor.id) ?? [])
+const values=()=>JSON.stringify([base,data])
+let initial=values()
+const dirty=computed(()=>editing.value && (values()!==initial || files.value.length!==fileList.length ||
+  files.value.some((f,i)=>f!==fileList[i])))
+function close() {
+  if (dirty.value) dialog.value='leave'
+  else emit('close')
+}
+function nextNumber() {
+  let n=1
+  const used=new Set(allDocuments.value.map(r=>r.id))
+  while (used.has('В-'+n)) n++
+  return 'В-'+n
+}
+const subject=computed(()=>base.subject.trim() || data.content.trim().split('\n')[0].slice(0,200) || files.value[0]?.name || '')
+function validate(send:boolean) {
+  if (online || !owner.value || (!writable.value && !sent.value)) throw Error('Регистрация недоступна')
+  if (!base.date) throw Error('Укажите дату регистрации')
+  if (!subject.value) throw Error('Введите название, заполните содержание или добавьте файл')
+  if (base.id && allDocuments.value.some(r=>r!==original && r.id.toLowerCase()===base.id.toLowerCase()))
+    throw Error('Такой номер уже используется. Укажите другой номер или оставьте поле пустым.')
+  if (!send) return
+  if (!recipients.value.length) throw Error('Добавьте получателей в поле «Кому»')
+  if (data.instructions.some(t=>t.executors.some(id=>!data.recipients.includes(id))))
+    throw Error('Добавьте исполнителей поручений в поле «Кому», чтобы они получили документ.')
+  if (recipients.value.some(id=>!activeUsers.value.some(u=>u.id===id)))
+    throw Error('Получатель недоступен. Проверьте список сотрудников.')
+}
+function check() {
+  error.value=''
+  try { validate(true); dialog.value='send' }
+  catch(e) { error.value=errorText(e); fields.value?.scrollTo(0,0) }
+}
+function persist(send:boolean) {
+  error.value=''
+  try {
+    validate(send)
+    if (original && sent.value) {
+      if (!send) return
+      distribute(original,recipients.value)
+      data.recipients=[...original.incoming!.recipients]
+      extra.value=[]
+      dialog.value='journal'
+      return
+    }
+    const row:DocumentRow={
+      ...base, id:base.id || nextNumber(),subject:subject.value, section:'inbox', kind:'Входящие',
+      sender:data.correspondents.map(c=>c.name.trim()).filter(Boolean).join(', '),
+      restricted:true, assignee_id:actor.id, author:actor.full_name, unread:false,
+      status:'Зарегистрирован',resolution:data.instructions.map(t=>t.text).filter(Boolean).join('\n'),
+      incoming:structuredClone(toRaw(data)),files:[...files.value],
+    }
+    if (send) distribute(row,recipients.value)
+    for (const f of row.files) if (!fileList.includes(f)) recordEvent('upload',f.size)
+    if (original) Object.assign(original,row)
+    else allDocuments.value.unshift(row)
+    recordEvent('incoming')
+    initial=values()
+    fileList=files.value
+    editing.value=false
+    dialog.value=send?'journal':undefined
+    emit('saved',original ?? allDocuments.value[0])
+  } catch(e) { error.value=errorText(e); fields.value?.scrollTo(0,0) }
+}
+const resolution=ref(original?.resolution ?? '')
+function saveResolution() {
+  if (!original || original.incoming || !owner.value || !resolution.value.trim()) return
+  original.resolution=resolution.value.trim()
+  original.author=actor.full_name
+  data.instructions=[{...instruction(),text:original.resolution,author:actor.full_name,plan:base.due}]
+  initial=values()
+  dialog.value=undefined
+}
+</script>
+
+<template>
+  <Modal badge="В" :title="'Входящий документ'+(original ? ' № '+original.id : '')" @close="close">
+    <div class="incoming">
+      <div class="toolbar">
+        <template v-if="writable">
+          <button :disabled="online" @click="persist(false)">{{original?'Сохранить':'Зарегистрировать'}}</button>
+          <button class="send" :disabled="online" @click="check">Отправить на ознакомление</button>
+          <button @click="close">Отмена</button>
+        </template>
+        <template v-else-if="original">
+          <button v-if="owner && !sent" @click="editing=true">Изменить реквизиты</button>
+          <button v-if="owner && !original.incoming" @click="dialog='resolution'">Ввести резолюцию</button>
+          <button v-if="owner && original.incoming && !sent" class="send" @click="editing=true; check()">Отправить на ознакомление</button>
+          <button v-if="owner && sent" @click="error=''; dialog='extend'">Добавить получателей</button>
+          <button v-if="unread(original)" class="send" @click="acknowledge(original)">Отметить ознакомление</button>
+        </template>
+        <button v-if="original?.incoming" @click="dialog='journal'"><History :size="16"/>Журнал передачи ({{journal.length}})</button>
+        <span>{{original?.incoming ? incomingStatus(original) : original ? original.group : 'Регистрация'}}</span>
+      </div>
+      <div ref="fields" class="fields">
+        <p v-if="online" class="hint">Полная карточка и рассылка требуют расширения API. В этом режиме доступно только заполнение без сохранения.</p>
+        <p v-else-if="writable" class="hint">Деморежим · данные хранятся до перезагрузки. Без отправки карточка доступна только регистратору.</p>
+        <p role="alert" v-if="error && !dialog">{{error}}</p>
+        <fieldset :disabled="!writable">
+          <div class="grid registration">
+            <label>Рег. №<input v-model.trim="base.id" :readonly="!!original" placeholder="Автоматически"></label>
+            <label>От<input v-model="base.date" type="date" aria-label="Дата регистрации"></label>
+            <label>Экз. №<input v-model="data.copy"></label>
+            <label>Доступ<input v-model="data.access" list="access-types"></label>
+            <datalist id="access-types"><option>Общий</option><option>Ограниченный</option></datalist>
+            <label>План<input v-model="base.due" type="date"></label>
+            <label>Факт<input v-model="data.fact" type="date"></label>
+          </div>
+          <div class="grid two">
+            <label>Группа<select v-model="base.group"><option v-for="name in types" :key="name">{{name}}</option></select></label>
+            <label>Название<input v-model="base.subject" placeholder="Из содержания или имени файла"></label>
+          </div>
+          <div class="heading">Корреспонденты ({{data.correspondents.length}})
+            <button v-if="writable" @click="data.correspondents.push(correspondent())"><Plus/>Добавить</button>
+          </div>
+          <div v-for="(c,i) in data.correspondents" :key="i" class="entry">
+            <div class="inline">
+              <label>Корреспондент<input v-model="c.name" placeholder="Организация или ФИО"></label>
+              <button v-if="writable && data.correspondents.length>1" :aria-label="'Удалить корреспондента '+(i+1)" @click="data.correspondents.splice(i,1)"><X/></button>
+            </div>
+            <div class="grid three">
+              <label>Исх. №<input v-model="c.outgoingNumber"></label>
+              <label>Дата<input v-model="c.date" type="date" aria-label="Дата исходящего"></label>
+              <label>Подписал<input v-model="c.signedBy"></label>
+            </div>
+            <label>Примечание корреспондента<input v-model="c.note"></label>
+          </div>
+          <div class="grid three">
+            <label>Состав<input v-model="data.composition"></label>
+            <label>Доставка<input v-model="data.delivery" list="delivery-types"></label>
+            <datalist id="delivery-types"><option>ДЕЛО</option><option>Электронная почта</option><option>Почта</option><option>Курьер</option><option>Лично</option></datalist>
+            <label>Почт. №<input v-model="data.postalNumber"></label>
+          </div>
+          <ReviewerFields v-if="writable" v-model="data.recipients" label="Кому · на ознакомление" search-label="Найти получателя" :limit="0"/>
+          <p v-else class="people">Кому · {{data.recipients.map(userName).join(', ') || 'Не указано'}}</p>
+          <label>Содержание<textarea v-model="data.content" rows="3"></textarea></label>
+          <div class="grid two">
+            <label>Рубрики<input v-model="data.rubrics" placeholder="Через запятую"></label>
+            <label>Связки<input v-model="data.links" placeholder="Номера связанных документов"></label>
+            <label>Сопроводительный документ<input v-model="data.covering" placeholder="Номер, дата"></label>
+            <label>Адресаты<input v-model="data.addressees" placeholder="Как указано в документе"></label>
+          </div>
+          <label>Примечание<textarea v-model="data.note" rows="2"></textarea></label>
+          <div class="heading">Поручения ({{data.instructions.length}})
+            <button v-if="writable" @click="data.instructions.push(instruction())"><Plus/>Добавить поручение</button>
+          </div>
+          <article v-for="(task,i) in data.instructions" :key="i" class="entry">
+            <div class="inline">
+              <label>Автор<input v-model="task.author"></label>
+              <button v-if="writable" :aria-label="'Удалить поручение '+(i+1)" @click="data.instructions.splice(i,1)"><X/></button>
+            </div>
+            <div class="grid three">
+              <label>От<input type="date" v-model="task.date" aria-label="Дата поручения"></label>
+              <label>План<input type="date" v-model="task.plan" aria-label="План поручения"></label>
+              <label>Факт<input type="date" v-model="task.fact" aria-label="Факт поручения"></label>
+            </div>
+            <label v-if="writable">Текст поручения<textarea v-model="task.text" rows="2"></textarea></label>
+            <p v-else>{{task.text}}</p>
+            <ReviewerFields v-if="writable" v-model="task.executors" label="Исполнители" search-label="Найти исполнителя" :limit="0"
+              @update:model-value="ids=>data.recipients=[...new Set([...data.recipients,...ids])]"/>
+            <p v-else-if="task.executors.length">Исполнители · {{task.executors.map(userName).join(', ')}}</p>
+          </article>
+        </fieldset>
+      </div>
+      <Attachments type="Входящий документ" :files="files" :readonly="!writable" @change="files=$event"/>
+    </div>
+    <Modal v-if="dialog==='send' || dialog==='extend'" :title="dialog==='extend'?'Добавить получателей':'Отправка на ознакомление'" @close="dialog=undefined; error=''">
+      <div class="popup">
+        <template v-if="dialog==='extend'">
+          <p>Уже отправлено · {{data.recipients.map(userName).join(', ')}}</p>
+          <ReviewerFields v-model="extra" label="Новые получатели" search-label="Найти получателя" :limit="0"/>
+        </template>
+        <template v-else>
+          <b>{{subject}}</b>
+          <p>Кому · {{recipients.map(userName).join(', ')}}</p>
+          <p>Файлы · {{files.map(f=>f.name).join(', ') || 'Без вложений'}}</p>
+          <p>После отправки изменить реквизиты и файлы нельзя. Можно будет добавить получателей.</p>
+        </template>
+        <p role="alert" v-if="error">{{error}}</p>
+        <div class="actions">
+          <button class="action" @click="dialog=undefined; error=''">Назад</button>
+          <button class="action active" @click="dialog==='extend'?check():persist(true)">{{dialog==='extend'?'Проверить':'Отправить'}}</button>
+        </div>
+      </div>
+    </Modal>
+    <Modal v-if="dialog==='journal'" title="Журнал передачи" @close="dialog=undefined">
+      <div class="popup">
+        <p v-if="!journal.length">Документ ещё не отправлен.</p>
+        <table v-else>
+          <thead><tr><th>Сотрудник</th><th>Отправлено</th><th>Ознакомление</th></tr></thead>
+          <tbody><tr v-for="d in journal" :key="d.userId">
+            <td>{{userName(d.userId)}}</td><td>{{timestamp(d.sentAt)}}</td>
+            <td>{{d.readAt ? timestamp(d.readAt) : 'Ожидается'}}</td>
+          </tr></tbody>
+        </table>
+        <div class="actions"><button class="action" @click="dialog=undefined">Закрыть журнал</button></div>
+      </div>
+    </Modal>
+    <Modal v-if="dialog==='resolution'" title="Резолюция" @close="dialog=undefined">
+      <div class="popup">
+        <label>Текст поручения<textarea rows="4" v-model="resolution"></textarea></label>
+        <div class="actions"><button class="action" @click="saveResolution" :disabled="!resolution.trim()">Записать</button></div>
+      </div>
+    </Modal>
+    <Modal v-if="dialog==='leave'" title="Закрыть документ?" @close="dialog=undefined">
+      <div class="popup">
+        <p>Несохранённые реквизиты и изменения вложений будут потеряны.</p>
+        <div class="actions">
+          <button class="action" @click="dialog=undefined">Вернуться</button>
+          <button class="action" @click="emit('close')">Закрыть без сохранения</button>
+        </div>
+      </div>
+    </Modal>
+  </Modal>
+</template>
+
+<style scoped>
+.incoming { min-height:0; display:grid; grid-template:3.1rem minmax(0,1fr) / 58% 42% }
+.toolbar { grid-column:1/-1; display:flex; background:var(--subtle); border-bottom:1px solid var(--line) }
+.toolbar button { padding:0 .9rem; border-right:1px solid var(--line) }
+.toolbar button:hover,.send { background:var(--selection) }
+.toolbar span { margin:auto 1rem auto auto; color:#516379 }
+button { display:flex; align-items:center; gap:.3rem; justify-content:center }
+.fields { overflow:auto; padding:.7rem 1rem 1.2rem; scrollbar-width:thin }
+.hint { color:#53606e; font-size:.9em; margin-bottom:.6rem }
+fieldset { min-width:0; padding:0; margin:0; border:0 }
+.grid,.entry,fieldset,.popup { display:grid; gap:.58rem }
+.registration { grid-template-columns: 1fr 1.4fr .7fr 1fr 1.4fr 1.4fr }
+@media (max-width: 1150px) { .registration { grid-template-columns:repeat(3,minmax(0,1fr)) } }
+.three { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.two { grid-template-columns:repeat(2,minmax(0,1fr)) }
+label { display:flex; flex-direction:column; gap:.2rem; color:var(--blue); min-width:0 }
+label :is(input,textarea,select) { width:100%; min-width:0; border:1px solid #b3bcc6; padding:.28rem .4rem; background:white; color:#252d37 }
+label :disabled { opacity:1; background:var(--subtle); color:#252d37 }
+label :disabled::placeholder { color:transparent }
+textarea { resize:vertical }
+.heading,.inline { display:flex; align-items:center; justify-content:space-between; gap:.4rem }
+.inline label { flex:1 }
+.heading { color:var(--blue); font-weight:bold; padding:.45rem 0; border-bottom:1px solid var(--line) }
+.heading svg,.inline svg { width:1.15rem; height:1.15rem }
+.entry { padding:.65rem; background:var(--subtle); border-radius:var(--radius) }
+.entry :disabled { background:var(--paper) }
+.popup { width:min(45rem,85vw); padding:1.25rem; gap:1rem; line-height:1.45 }
+p,.popup { overflow-wrap:anywhere; white-space:pre-line }
+</style>

@@ -11,7 +11,7 @@ async function create(page:Page) {
 }
 test.beforeEach(async({page})=>{
   await page.goto('/')
-  await expect(page.locator('section')).toHaveCount(3)
+  await expect(page.locator('section')).toHaveCount(4)
 })
 test('архив, сортировка, фильтры, границы периода, версии и права',async({page})=>{
   await page.getByRole('link',{name:'Архив'}).click()

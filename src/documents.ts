@@ -1,15 +1,18 @@
 import { demoWorkflow, myStep, type Workflow } from './workflow'
 import { me, online } from './users'
+import { receipt, unread, type Incoming } from './incoming'
 import { demoFiles } from './files'
 import { computed, ref } from 'vue'
 
 export const sections = {
+  incoming: 'Документы',
   inbox: 'Документы на исполнении',
   review: 'На визирование',
   projects: 'Мои проекты документов',
 }
 export type Section = keyof typeof sections
 export const statuses: Record<Section, string[]> = {
+  incoming: ['Входящие', 'На ознакомление', 'Ознакомлен', 'Отправленные', 'Без отправки'],
   inbox: ['Все', 'Новые', 'Срок истекает', 'Просрочено'],
   review: ['Все', 'Новые', 'Просрочено', 'Мои решения'],
   projects: ['Все', 'Новые', 'Черновик', 'Требует доработки', 'Согласован'],
@@ -39,6 +42,8 @@ export function dateAt(offset = 0) {
 export const formatDate = (date: string) => date.split('-').reverse().join('.')
 
 export interface DocumentRow {
+  incoming?: Incoming
+  readBy?: string[]
   restricted?: boolean
   author?: string
   warning?: string
@@ -94,6 +99,7 @@ export const allDocuments = ref<DocumentRow[]>(online ? [] : [
 export function canView(row: DocumentRow) {
   const id = me.value?.id
   if (!id) return false
+  if (row.incoming) return row.assignee_id===id || !!receipt(row)
   if (row.section === 'inbox' && !row.restricted && row.kind !== 'Проекты' && !row.flow && !row.previous) return true
   return row.assignee_id === id || !!row.flow?.steps.some(step => step.user_id === id)
 }
@@ -113,19 +119,33 @@ export function matches(row: DocumentRow, status: string, section?: string) {
   if (review && status === 'Просрочено') return Date.parse(review.due_at) <= now.value
   switch (status) {
     case 'Все': return true
-    case 'Новые': return row.unread
-    case 'Просрочено': return row.due < dateAt() && !row.status.startsWith('Выполнено')
+    case 'Новые': return unread(row)
+    case 'Просрочено': return !!row.due && row.due < dateAt() && !row.status.startsWith('Выполнено')
     case 'Срок истекает': return row.due >= dateAt() && row.due <= dateAt(5)
     default: return row.status === status
   }
 }
 export function inSection(row: DocumentRow, section: string) {
+  if (section === 'incoming') return row.section==='inbox' && row.kind==='Входящие'
+  if (section === 'inbox' && row.incoming)
+    return row.incoming.instructions.some(task=>task.executors.includes(me.value?.id ?? ''))
   if (section === 'review' && row.flow) return Boolean(myStep(row))
   if (section === 'projects') return row.section === section && row.assignee_id === me.value?.id
   return row.section === section
 }
 
 export function inFilter(row:DocumentRow, section:string, label:string) {
+  if (section === 'incoming') {
+    if (!inSection(row,section)) return false
+    const mine=row.assignee_id===me.value?.id
+    switch (label) {
+      case 'На ознакомление': return unread(row)
+      case 'Ознакомлен': return row.incoming ? !!receipt(row)?.readAt : !unread(row)
+      case 'Отправленные': return mine && !!row.incoming?.deliveries.length
+      case 'Без отправки': return mine && !!row.incoming && !row.incoming.deliveries.length
+      default: return true
+    }
+  }
   if (section === 'review' && label === 'Мои решения')
     return row.flow?.steps.some(s => s.user_id === me.value?.id && s.decision)
   return inSection(row,section) && matches(row,label,section)

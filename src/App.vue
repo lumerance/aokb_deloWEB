@@ -7,6 +7,7 @@ import Dashboard from './components/Dashboard.vue'
 import DocumentCard from './components/DocumentCard.vue'
 import DocumentList from './components/DocumentList.vue'
 import Modal from './components/Modal.vue'
+import IncomingCard from './components/IncomingCard.vue'
 import Registration from './components/Registration.vue'
 import Reports from './components/Reports.vue'
 import Archive from './components/Archive.vue'
@@ -25,7 +26,7 @@ const page = computed(() => {
   const [name, section] = path.value
   return name === 'list' && !Object.hasOwn(sections, section) ? '' : name
 })
-const dialog = ref<'project' | 'settings' | 'exit' | null>(null)
+const dialog = ref<'incoming' | 'project' | 'settings' | 'exit' | null>(null)
 const prefs = ref<string[]>([])
 const current = ref<DocumentRow>()
 const notice = ref('')
@@ -88,14 +89,17 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
     <Archive v-else-if="page === 'archive'" :key="me?.id" @open="openCard"/>
     <Types v-else-if="admin && page === 'types'" :key="me?.id"/>
     <Audit v-else-if="admin && (page === 'audit' || page === 'activity')" :key="page+me?.id" :activity="page==='activity'"/>
-    <DocumentList v-else-if="lists.includes(page)" :path="path" @open="openCard" />
+    <DocumentList v-else-if="lists.includes(page)" :key="me?.id" @register="dialog='incoming'" :path="path" @open="openCard" />
     <CalendarView v-else-if="page === 'calendar'" />
     <Reports v-else-if="page === 'reports'" :report="path[1]" />
-    <Dashboard v-else />
+    <Dashboard v-else @register="dialog='incoming'" />
   </template>
 
   <template v-if="me">
-  <DocumentCard v-if="current && canView(current)" :row="current" @close="current = undefined" @update="updateCard" />
+  <IncomingCard v-if="dialog==='incoming' && canCreateProject" @close="dialog=null" @saved="openCard" />
+  <IncomingCard v-else-if="current && canView(current) && !online && current.section==='inbox' && current.kind==='Входящие'"
+    :key="current.id" :row="current" @close="current=undefined" @saved="openCard" />
+  <DocumentCard v-else-if="current && canView(current)" :row="current" @close="current = undefined" @update="updateCard" />
   <Registration v-else-if="dialog === 'project' && canCreateProject" @close="dialog = null" @created="created" />
   <Modal v-else-if="dialog === 'settings'" title="Настройка главной страницы" @close="dialog = null">
     <div class="options">

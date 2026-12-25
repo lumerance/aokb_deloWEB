@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, useId } from 'vue'
 import { Check, Search, X } from '@lucide/vue'
 import { activeUsers, userName } from '../users'
 
+const props=withDefaults(defineProps<{label?:string; searchLabel?:string; limit?:number}>(),{
+  label:'Визирующие',searchLabel:'Найти визирующего',limit:30
+})
+const listId=useId()
 const selected = defineModel<string[]>({required:true})
 const query = ref('')
 const input = ref<HTMLInputElement>()
@@ -22,14 +26,14 @@ const results = computed(() => {
 })
 function toggle(id:string) {
   if (selected.value.includes(id)) selected.value = selected.value.filter(item => item !== id)
-  else if (selected.value.length < 30) selected.value = [...selected.value,id]
+  else if (!props.limit || selected.value.length < props.limit) selected.value = [...selected.value,id]
 }
 function move(direction:number) {
   open.value = true
   const n = results.value.length
   if (!n) return
   cursor.value = (cursor.value+direction+n)%n
-  document.getElementById('employee-'+cursor.value)?.scrollIntoView({block:'nearest'})
+  document.getElementById(listId+'-'+cursor.value)?.scrollIntoView({block:'nearest'})
 }
 function choose() {
   const person = results.value[cursor.value]
@@ -42,12 +46,12 @@ function exit(event:FocusEvent) {
 </script>
 <template>
   <div class="stage">
-    <div class="heading">Визирующие <span>{{ selected.length }} из 30</span></div>
+    <div class="heading">{{ label }} <span>{{ selected.length }}{{ limit ? ' из '+limit : '' }}</span></div>
     <div ref="options" @focusout="exit">
       <div class="search">
         <Search :size="16"/>
-        <input ref="input" type="text" role="combobox" aria-label="Найти визирующего" aria-controls="employees"
-          :aria-expanded="open" :aria-activedescendant="open && results.length ? 'employee-'+cursor : undefined"
+        <input ref="input" type="text" role="combobox" :aria-label="searchLabel" :aria-controls="listId"
+          :aria-expanded="open" :aria-activedescendant="open && results.length ? listId+'-'+cursor : undefined"
           placeholder="ФИО, должность или подразделение" v-model="query" autocomplete="off"
           @input="open=true; cursor=0" @focus="open=true" @click="open=true"
           @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter.prevent="choose"
@@ -55,10 +59,10 @@ function exit(event:FocusEvent) {
         <button type="button" v-if="query" title="Очистить поиск" @click="query=''; cursor=0; input?.focus()"><X :size="15"/></button>
         <button type="button" v-if="open" class="done" @click="open=false; query=''; cursor=0">Готово</button>
       </div>
-      <div v-if="open" class="results" role="listbox" id="employees" aria-label="Сотрудники" aria-multiselectable="true">
+      <div v-if="open" class="results" role="listbox" :id="listId" aria-label="Сотрудники" aria-multiselectable="true">
         <p v-if="!results.length">Сотрудники не найдены</p>
-        <button v-for="(u,i) in results" :id="'employee-'+i" :key="u.id" type="button" role="option"
-          :aria-selected="selected.includes(u.id)" :disabled="selected.length>=30 && !selected.includes(u.id)"
+        <button v-for="(u,i) in results" :id="listId+'-'+i" :key="u.id" type="button" role="option"
+          :aria-selected="selected.includes(u.id)" :disabled="limit>0 && selected.length>=limit && !selected.includes(u.id)"
           :class="{pointed:i===cursor}" @mousedown.prevent @click="toggle(u.id); cursor=i">
           <span>{{ u.full_name }} <small>{{ u.username }}</small>
             <small class="meta" v-if="u.position || u.department">{{ [u.position,u.department].filter(Boolean).join(' · ') }}</small>

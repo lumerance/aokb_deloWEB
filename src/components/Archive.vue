@@ -3,6 +3,7 @@ import { computed, onUnmounted, reactive, ref } from 'vue'
 import { allDocuments, canView, documents, formatDate, includesText, visibleDocument, type DocumentRow } from '../documents'
 import { accessLost, activeUsers, asList, errorText, me, online, request, userName } from '../users'
 import { fromServer } from '../server'
+import { incomingStatus } from '../incoming'
 import { fetchWorkflow } from '../workflow'
 
 defineEmits<{open:[row:DocumentRow]}>()
@@ -177,7 +178,7 @@ search()
       </tr></thead>
       <tbody><tr v-for="r in rows" :key="r.remoteId || r.id" @click="$emit('open',r)">
         <td><button>{{r.id}}</button></td><td>{{formatDate(r.date)}}</td><td>{{r.subject}}</td><td>{{formatDate(r.due)}}</td>
-        <td>{{r.group}}</td><td>{{userName(r.assignee_id)}}</td><td>{{statusOf(r)}}</td><td>{{r.versionNumber ?? (r.previous?.length ?? 0)+1}}</td>
+        <td>{{r.group}}</td><td>{{userName(r.assignee_id)}}</td><td>{{r.incoming ? incomingStatus(r) : statusOf(r)}}</td><td>{{r.incoming ? '—' : r.versionNumber ?? (r.previous?.length ?? 0)+1}}</td>
       </tr></tbody>
     </table>
     <p v-if="!rows.length && !busy && !error" class="empty">Документы не найдены</p>

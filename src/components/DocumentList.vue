@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { userName } from '../users'
+import { acknowledge, unread, incomingStatus } from '../incoming'
+import { canCreateProject, errorText, me, online, request, userName } from '../users'
 import { computed, ref, watch } from 'vue'
 import {
   dateAt, documents, formatDate, includesText, inSection, inFilter, sections, statuses,
@@ -7,7 +8,7 @@ import {
 } from '../documents'
 
 const props = defineProps<{ path: string[] }>()
-defineEmits<{ open: [row: DocumentRow] }>()
+defineEmits<{ register: []; open: [row: DocumentRow] }>()
 const checked = ref<string[]>([])
 const sort = ref<keyof Pick<DocumentRow, 'date' | 'due' | 'id' | 'subject'>>('date')
 const desc = ref(true)
@@ -18,6 +19,7 @@ function sortBy(key: typeof sort.value) {
 const columns = { id: '№ РК', date: 'Дата рег.', subject: 'Название / содержание' }
 const page = computed(() => props.path[0])
 const section = computed<Section>(() => props.path[1] as Section)
+const incoming = computed(()=>page.value==='list' && section.value==='incoming')
 const filters = computed(() => page.value === 'list' ? statuses[section.value] : null)
 const tab = computed(() => Number(props.path[2]) || 0)
 const text = computed(() => {
@@ -33,10 +35,10 @@ const title = computed(() => {
 })
 function filterDoc(row: DocumentRow) {
   switch (page.value) {
-    case 'mine': return inSection(row,'projects')
+    case 'mine': return inSection(row,'projects') || (!!row.incoming && row.assignee_id===me.value?.id)
     case 'quick': {
       const term = text.value.replace(/^№\s*/, '').trim()
-      return !!term && [row.id, row.subject].some(value => includesText(value, term))
+      return !!term && [row.id, row.subject, ...(row.incoming?.correspondents.map(c=>c.outgoingNumber) ?? [])].some(value => includesText(value, term))
     }
     case 'day': return row.due === text.value
     default: return inFilter(row,section.value,filters.value?.[tab.value] ?? 'Все')
@@ -50,12 +52,24 @@ const all = computed({
 })
 watch(() => props.path, () => { checked.value = [] })
 watch(rows, (next) => { checked.value = checked.value.filter(id => next.some(row => row.id === id)) })
-function markRead() {
-  for (const row of rows.value) {
-    if (!checked.value.includes(row.id)) continue
-    row.unread = false
-  }
-  checked.value = []
+const marking=ref(false)
+const error=ref('')
+const pending=computed(()=>rows.value.filter(r=>checked.value.includes(r.id) && unread(r)))
+async function markRead() {
+  if (marking.value) return
+  marking.value=true
+  error.value=''
+  const batch=pending.value
+  try {
+    if (!online) batch.forEach(acknowledge)
+    else for (let i=0;i<batch.length;i+=100) {
+      const part=batch.slice(i,i+100)
+      await request('/documents/read','POST',{document_ids:part.map(r=>r.remoteId),unread:false})
+      for (const row of part) row.unread=false
+    }
+    checked.value=[]
+  } catch(e) { error.value=errorText(e) }
+  finally { marking.value=false }
 }
 function printList() { window.print() }
 </script>
@@ -63,10 +77,12 @@ function printList() { window.print() }
 <template>
   <main class="list">
     <div class="actions">
-      <button class="action" :disabled="!checked.length" @click="markRead">Отметить ознакомление</button>
+      <button v-if="incoming && canCreateProject" class="action active" @click="$emit('register')">Входящий документ</button>
+      <button class="action" :disabled="marking || !pending.length" @click="markRead">Отметить ознакомление</button>
       <button class="action" @click="printList">Печать</button>
       <button class="action" @click="checked = []; sort = 'date'; desc = true">Обновить</button>
     </div>
+    <p v-if="error" role="alert">{{error}}</p>
     <div class="tabs">
       <span><b>{{ title }}:</b> {{ rows.length }} (отмечено - {{ checked.length }})</span>
       <a v-for="(label, i) in filters" :key="label" :class="{ active: i === tab }"
@@ -80,7 +96,7 @@ function printList() { window.print() }
           <th v-for="(label, key) of columns" :key="key">
             <button @click="sortBy(key)">{{ sort === key ? desc ? '▼ ' : '▲ ' : '' }}{{ label }}</button>
           </th>
-          <th>Инициатор проекта</th>
+          <th>{{incoming ? 'Корреспондент' : 'Инициатор проекта'}}</th>
           <th><button @click="sortBy('due')">{{ sort === 'due' ? desc ? '▼ ' : '▲ ' : '' }}План</button></th>
           <th>Статус / поручение</th>
         </tr>
@@ -91,8 +107,8 @@ function printList() { window.print() }
           <td><b class="type" :class="{ incoming: row.kind === 'Входящие' }">{{ row.kind[0] }}</b></td>
           <td><button class="number">{{ row.id }}</button></td>
           <td>{{ formatDate(row.date) }}</td>
-          <td class="subject">{{ row.subject }}</td><td>{{ userName(row.assignee_id) }}</td>
-          <td :class="{ overdue: row.due < dateAt() }">{{ formatDate(row.due) }}</td><td>{{ row.section === 'inbox' ? row.resolution : row.status }}</td>
+          <td class="subject">{{ row.subject }}</td><td>{{ incoming ? row.sender : userName(row.assignee_id) }}</td>
+          <td :class="{ overdue: row.due && row.due < dateAt() && (!row.incoming || unread(row)) }">{{ formatDate(row.due) }}</td><td>{{ row.incoming ? incomingStatus(row) : row.section === 'inbox' ? row.resolution : row.status }}</td>
         </tr>
       </tbody>
     </table>

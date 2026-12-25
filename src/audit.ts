@@ -2,6 +2,7 @@ import {ref} from 'vue'
 import {accounts,admin,asList,me,online,request} from './users'
 
 export const actions = {
+  incoming:'Регистрация входящего', distribute:'Отправка на ознакомление', acknowledge:'Подтверждение ознакомления',
   visit:'Открытие рабочего места', login:'Вход', logout:'Выход', view:'Просмотр карточки',
   create:'Создание проекта', upload:'Добавление файла', submit:'Отправка на согласование',
   decision:'Решение визирующего', version:'Новая версия', type:'Изменение типа',

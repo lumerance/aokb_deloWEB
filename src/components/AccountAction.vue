@@ -17,6 +17,7 @@ const names=ref<string[]>([])
 const selected=ref<string[]>([])
 const ready=ref(false)
 const linked=computed(()=>allDocuments.value.some(r=>r.assignee_id===props.user.id ||
+  r.incoming?.recipients.includes(props.user.id) || r.incoming?.instructions.some(t=>t.executors.includes(props.user.id)) ||
   r.draftReviewers?.includes(props.user.id) || [r,...r.previous??[]].some(v=>v.flow?.steps.some(s=>s.user_id===props.user.id))))
 const self=computed(()=>me.value?.id===props.user.id)
 const allowed=computed(()=>admin.value && !busy.value && (
