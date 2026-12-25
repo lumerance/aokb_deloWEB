@@ -31,7 +31,7 @@ test('Два сеанса, решение, новая версия, рассыл
     await p.goto(url)
     if (!await p.getByLabel('Логин').count()) await p.reload()
     await p.getByLabel('Логин').fill(name)
-    await p.getByLabel('Пароль').fill(password)
+    await p.getByLabel('Пароль',{exact:true}).fill(password)
     await p.getByText('Войти',{exact:true}).click()
     await expect(p.getByLabel('Напоминания')).toBeVisible()
   }

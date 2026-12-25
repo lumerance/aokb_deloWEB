@@ -69,7 +69,7 @@ test('API загружает комплект по ревизиям и повт�
   async function login() {
     await page.goto('/')
     await page.getByLabel('Логин').fill('clerk')
-    await page.getByLabel('Пароль').fill('test')
+    await page.getByLabel('Пароль',{exact:true}).fill('test')
     await page.getByText('Войти',{exact:true}).click()
   }
   await login()

@@ -1,4 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 506 102" role="img" aria-labelledby="name">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 506 102" id="inverse" role="img" aria-labelledby="name">
+  <style>
+    :target #hospital path:first-child, :target #delo {fill:#fff}
+    :target #hospital path:last-child, :target #aokb {fill:#f36f21}
+  </style>
   <title id="name">ДелоАОКБ</title>
   <g id="hospital" transform="translate(1 1)">
     <path fill="#435562" d="M68.6 12A46.4 46.4 0 0 0 46.4 7C20.8 7 0 27.8 0 53.5S20.8 100 46.4 100c10.4 0 20-3.5 27.5-9.6 4.9 5.3 11 8.6 18.8 9.2V70L69.5 56.8C67.2 69 57.8 77.3 46.4 77.3c-13 0-23.6-10.9-23.6-24.1S33.4 28.5 46.4 28.5h22.2Z"/>
