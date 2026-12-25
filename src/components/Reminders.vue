@@ -106,11 +106,11 @@ const format = (time:number) => new Date(time).toLocaleString('ru-RU',{dateStyle
 .reminders { position:relative; height:100% }
 .reminders :deep(.choices) { width:22rem; overflow-wrap:anywhere }
 .heading, p { padding:.6rem 1rem }
-.heading { background:var(--sand) }
+.heading { background:var(--heading) }
 small { display:block; margin-top:.28rem; color:var(--blue) }
 .soon { color:#986000 }
 .late { color:#ac2525 }
-b { background:#e2dfd2; font-size:.8rem; padding:.12rem .32rem }
+b { background:var(--heading); border-radius:var(--radius); font-size:.8rem; padding:.12rem .32rem }
 .urgent,.notice { background:var(--selection) }
 .notice { position:absolute; top:100%; right:0; z-index:6; width:19rem; padding:.6rem; font-size:.92rem; display:flex; justify-content:space-between }
 .notice button { text-align:left }

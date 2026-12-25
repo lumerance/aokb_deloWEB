@@ -94,7 +94,7 @@ async function open(data:any,number:number) {
 <style scoped>
 .versions { width:46rem; max-width:90vw; padding:1rem; line-height:1.55; overflow-wrap:anywhere }
 .record { margin-bottom:.8rem; border-bottom:1px solid var(--line); padding-bottom:.6rem }
-.record div { background:#efede7; padding:.4rem; margin:.2rem 0 }
+.record div { background:var(--subtle); border-radius:var(--radius); padding:.4rem; margin:.2rem 0 }
 .record div p { font-size:.9em }
 .action { margin:.3rem }
 </style>

@@ -115,7 +115,7 @@ function icon(file: File) {
 </template>
 
 <style scoped>
-.attachments { display: flex; flex-direction: column; min-width: 0; border-left: 1px solid #ccc9c2; background: var(--paper); padding: 0 .35rem .5rem .7rem }
+.attachments { display: flex; flex-direction: column; min-width: 0; border-left: 1px solid var(--line); background: var(--paper); padding: 0 .35rem .5rem .7rem }
 .expanded { position: absolute; inset: 3.25rem 0 0; z-index: 3 }
 .bar, .entry, .heading { display: flex; align-items: center; gap: .55rem }
 .bar { height: 2.45rem; flex: none; padding-right: .4rem; position: relative }

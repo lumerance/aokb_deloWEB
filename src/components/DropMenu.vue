@@ -34,9 +34,9 @@ onUnmounted(() => {
 .dropdown { position: relative; height: 100% }
 .trigger { width: 100%; height: 100%; padding: 0 .65rem; display: flex; align-items: center }
 .trigger:hover, .trigger[aria-expanded=true] { background: var(--selection) }
-.choices { position: absolute; top: 100%; left: 0; width: max-content; z-index: 8; background: var(--paper); border: 1px solid #969590; box-shadow: 0 1px 2px #0001; font-size: .99rem; color: #414141; max-height: 76vh; overflow: auto }
+.choices { position: absolute; top: 100%; left: 0; width: max-content; z-index: 8; background: var(--paper); border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 5px 16px #25394e22; font-size: .99rem; color: #414141; max-height: 76vh; overflow: auto }
 .choices :deep(:is(a,button)) { display: block; text-align: left; width: 100%; padding: .33rem 1rem; line-height: 1.15 }
 .choices :deep(:is(a,button):hover), .choices :deep(:focus-visible) { background: var(--selection) }
 .choices :deep(.indent) { padding-left: 2.2rem }
-.choices :deep(.separator) { border-top: 1px solid #deddd9 }
+.choices :deep(.separator) { border-top: 1px solid var(--line) }
 </style>

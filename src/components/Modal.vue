@@ -18,13 +18,14 @@ onMounted(() => element.value!.showModal())
 
 <style scoped>
 dialog {
-  border: 1px solid #9c9b96;
+  border: 1px solid #aeb8c3;
+  border-radius: var(--panel-radius);
   padding: 0;
   background: var(--paper);
   color: #333;
   min-width: 30rem;
   font-size: .95rem;
-  box-shadow: 1px 3px 7px #0005;
+  box-shadow: 0 10px 38px #1f324538;
   max-height: 94vh;
 }
 dialog.document-window[open] {
@@ -35,12 +36,12 @@ dialog.document-window[open] {
   margin: auto;
   overflow: hidden;
 }
-.document-window > .caption { height: 3.25rem; padding-left: 0; background: #ccc9be; gap: .4rem }
-.document-window > .caption b { background: linear-gradient(45deg,#484848,#858585); color: white; font: bold 2.2rem/3.25rem Arial; width: 3.25rem; text-align: center }
+.document-window > .caption { height: 3.25rem; padding-left: 0; background: var(--heading); gap: .4rem }
+.document-window > .caption b { background: #526273; color: white; font: bold 2.2rem/3.25rem Arial; width: 3.25rem; text-align: center }
 .document-window > .caption span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-dialog::backdrop { background: #0002 }
+dialog::backdrop { background: #24354a30 }
 .caption {
-  background: linear-gradient(#e9e7e1, #ccc8bd 30%);
+  background: var(--heading);
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -92,7 +92,7 @@ async function vote(value: Decision) {
 <style scoped>
 .approval { font-size:.94rem }
 .heading { display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:.4rem; margin:.55rem 0 }
-.step { display:grid; grid-template-columns:auto 1fr 1.3rem minmax(0, .9fr) minmax(0,5.1rem); align-items:center; gap:.4rem; background:#efede7; padding:.6rem; margin:.2rem 0 }
+.step { display:grid; grid-template-columns:auto 1fr 1.3rem minmax(0, .9fr) minmax(0,5.1rem); align-items:center; gap:.4rem; background:var(--subtle); border-radius:var(--radius); padding:.6rem; margin:.2rem 0 }
 .step.active { background:var(--selection) }
 .step b { background:#498cb7; padding:.1rem .25rem; color:white }
 .step i,details { grid-column:2/-1; white-space:pre-wrap }

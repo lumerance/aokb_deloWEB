@@ -76,16 +76,16 @@ function exit(event:FocusEvent) {
 <style scoped>
 .heading,.person,.search,.results button { display:flex; align-items:center; justify-content:space-between; gap:.4rem }
 .heading { color:var(--blue); margin-bottom:.35rem }
-.heading span,small { font-size:.88em; color:#686860 }
-.search { background:white; border:1px solid #aaa; padding:.3rem .5rem; color:#777 }
+.heading span,small { font-size:.88em; color:#606975 }
+.search { background:white; border-radius:var(--radius); border:1px solid #b3bcc6; padding:.3rem .5rem; color:#777 }
 .search:focus-within { border-color:var(--blue) }
 .search input { flex:1; min-width:0; border:0; color:#222; outline:0 }
-.results { border:1px solid #bdbab1; border-top:0; max-height:11rem; overflow:auto; background:white }
+.results { border:1px solid var(--line); border-top:0; max-height:11rem; overflow:auto; background:white }
 .results button,.results p { width:100%; text-align:left; padding:.4rem .55rem; overflow-wrap:anywhere }
 .results button[aria-selected=true] { color:#236a41; background:#ebf3e8 }
 .results button.pointed,.results button:hover { background:var(--selection) }
 .meta { display:block; margin-top:.15rem }
-.person { padding:.28rem .4rem; margin-top:.2rem; background:#eceae2; overflow-wrap:anywhere }
+.person { padding:.28rem .4rem; margin-top:.2rem; background:var(--subtle); border-radius:var(--radius); overflow-wrap:anywhere }
 .person button,.search button { display:flex }
 .done { color:var(--blue); padding:0 .2rem; font-weight:bold }
 </style>

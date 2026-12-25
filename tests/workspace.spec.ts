@@ -8,6 +8,8 @@ test.beforeEach(async ({ page }) => {
 
 test('рабочее место показывает три блока по центру и компактную шапку', async ({ page }) => {
   await expect(page).toHaveTitle('ДелоАОКБ')
+  await expect(page.locator('footer')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText(/Электронные Офисные Системы|версия 19\.6/i)
   const logo = page.getByRole('img', { name: 'ДелоАОКБ' })
   await expect.poll(() => logo.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
   for (const [width, height] of [[900, 436], [1280, 720], [1366, 768], [1920, 1080]]) {

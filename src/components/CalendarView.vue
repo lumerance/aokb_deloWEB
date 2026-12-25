@@ -39,9 +39,9 @@ const days = computed(() => {
 
 <style scoped>
 .actions { justify-content: center; gap: 1rem }
-.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: #ddd }
-b { text-align: center; background: #eee; padding: .35rem }
+.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--line) }
+b { text-align: center; background: var(--subtle); padding: .35rem }
 a { padding: .4rem; min-height: 6rem; background: white }
-a:hover { background: #fff3d4 }
+a:hover { background: var(--hover) }
 span { background: #e6effc; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: .2rem; padding: .2rem }
 </style>

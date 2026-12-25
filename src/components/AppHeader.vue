@@ -72,21 +72,24 @@ header {
   display: grid;
   grid-template-columns: 13.6rem minmax(0, 1fr) auto;
   height: 4.1rem;
-  background: var(--paper);
-  border-bottom: 1px solid #e6e2d7;
+  background: #fff;
+  box-shadow: 0 2px 7px #2336510b;
+  position: relative;
+  z-index: 1;
+  border-bottom: 1px solid var(--line);
 }
 .brand {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f3efe3;
-  border-right: 1px solid #e2ddce;
+  background: #f7f8fa;
+  border-right: 1px solid #dfe3e8;
 }
 .brand span { width: 11.7rem; padding-bottom: .15rem }
 .brand img { display: block; width: 100%; height: auto }
 .brand small { display: block; margin-top: -.58rem; text-align: right; font-size: .8rem; color: #435562 }
 .account, .menu, nav, form { display: flex; align-items: center }
-.account { border-left: 1px solid #e2ddce; padding: 0 .9rem; gap: .3rem; height:100% }
+.account { border-left: 1px solid #dfe3e8; padding: 0 .9rem; gap: .3rem; height:100% }
 .user { width: 9.5rem; border: 0; background: transparent; text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
 .account :deep(.choices) { left:auto; right:0 }
 .settings svg { width: 1.65rem; height: 1.65rem; display: block }
@@ -94,10 +97,11 @@ header {
 nav { height: 100% }
 nav > a { display: flex; align-items: center; padding: 0 .65rem; height: 100% }
 nav > a:is(:hover, [aria-current]) { background: var(--selection) }
-form { margin-left: auto; margin-right: .9rem; width: 19.8rem; min-width: 0; height: 2.44rem; background: white; border: .2rem solid #faedbc }
-input { font: italic 1.19rem Arial, sans-serif; border: 0; min-width: 0; width: 100%; padding: 0 .55rem; background: transparent }
-input::placeholder { color: #ccc }
-form button { display: grid; place-items: center; flex: none; width: 2.05rem; height: 100%; background: #ffedae; color: #b7a368 }
-form button:hover { background: #ffdf71 }
-form svg { width: 1.45rem }
+form { margin-left: auto; margin-right: .9rem; width: 19.8rem; min-width: 0; height: 2.44rem; background: white; border: 1px solid #bec7d1; border-radius: 7px; overflow: hidden }
+form:focus-within { border-color: var(--blue); box-shadow: 0 0 0 2px var(--selection) }
+input { font: 1.05rem Arial, sans-serif; border: 0; min-width: 0; width: 100%; padding: 0 .55rem; background: transparent }
+input::placeholder { color: #737f8c }
+form button { display: grid; place-items: center; flex: none; width: 2.5rem; height: 100%; background: var(--subtle); color: #485d70 }
+form button:hover { background: var(--selection) }
+form svg { width: 1.28rem }
 </style>

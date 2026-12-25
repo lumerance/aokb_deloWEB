@@ -92,10 +92,6 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
     <CalendarView v-else-if="page === 'calendar'" />
     <Reports v-else-if="page === 'reports'" :report="path[1]" />
     <Dashboard v-else />
-    <footer>
-      <span>© Электронные Офисные Системы. Все права защищены, <a href="https://www.eos.ru/" target="_blank" rel="noopener">http://www.eos.ru</a></span>
-      <span>версия 19.6</span>
-    </footer>
   </template>
 
   <template v-if="me">

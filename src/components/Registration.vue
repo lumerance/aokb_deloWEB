@@ -228,15 +228,15 @@ async function submit(send:boolean) {
 <style scoped>
 .project { display:grid; grid-template:3.25rem minmax(0,1fr) / 3.25rem minmax(0,1fr) 50%; min-height:0; font-size:.94rem }
 .collapsed { grid-template-columns:3.25rem minmax(0,1fr) }
-.tools,aside { background:#e8e8e6 }
+.tools,aside { background:var(--subtle) }
 .tools { display:flex; grid-column:1/-1; border-bottom:1px solid #ccc }
-.tools button { padding:0 1rem; border-right:1px solid #d5d5d5 }
+.tools button { padding:0 1rem; border-right:1px solid var(--line) }
 .tools button:first-child { width:3.25rem; padding:0 }
 .tools button:enabled:hover,.send { background:var(--selection) }
 .tools span { margin:auto 1rem auto auto; color:#555 }
 aside button { writing-mode:vertical-rl; transform:rotate(180deg); width:100%; height:8rem }
 .left { min-height:0; display:flex; flex-direction:column }
-.left [role] { padding:.65rem 1rem; background:#fff0d9; overflow-wrap:anywhere }
+.left [role] { padding:.65rem 1rem; background:#fceeee; overflow-wrap:anywhere }
 form { overflow:auto; padding:.9rem 1.15rem }
 fieldset { border:0; min-width:0; margin:0; padding:0 }
 .meta { display:grid; grid-template-columns:1fr 1fr; gap:1rem }
@@ -244,7 +244,7 @@ label { display:block; margin-bottom:.65rem; color:var(--blue) }
 .control { display:block; width:100%; margin-top:.22rem; padding:.28rem .4rem }
 .line { display:flex; gap:.65rem; align-items:center; white-space:nowrap }
 .line input { flex:1; margin:0 }
-input[readonly] { background:#eeede7; border-color:#dbd8cb }
+input[readonly] { background:var(--subtle); border-color:var(--line) }
 .due { border-top:1px solid var(--line); padding-top:.7rem }
 .hint { color:#666; font-size:.92em; margin-top:.85rem; line-height:1.35 }
 textarea { resize:vertical }

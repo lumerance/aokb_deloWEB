@@ -190,20 +190,20 @@ async function newVersion() {
 .card { min-height: 0; min-width: 0; display: grid; grid-template: 3.35rem minmax(0, 1fr) / 3.25rem minmax(0,1fr) 50%; font-size: 1rem; color: #242424; overflow-wrap: anywhere }
 .collapsed { grid-template-columns: 3.25rem minmax(0,1fr) }
 .ribbon { grid-column: 1 / -1; display: flex; border-bottom: 1px solid #ccc }
-.ribbon, aside { background: #e8e8e6 }
-.ribbon > button, aside button { width: 8.85rem; border-right: 1px solid #d5d5d5; padding: 0 .45rem; color: #474747 }
+.ribbon, aside { background: var(--subtle) }
+.ribbon > button, aside button { width: 8.85rem; border-right: 1px solid var(--line); padding: 0 .45rem; color: #474747 }
 .ribbon .toggle { width: 3.25rem }
 aside { overflow: auto; scrollbar-width: thin }
-aside button { width: 100%; height: 8.1rem; border-bottom: 1px solid #d5d5d5; display: grid; place-items: center }
+aside button { width: 100%; height: 8.1rem; border-bottom: 1px solid var(--line); display: grid; place-items: center }
 aside span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: .94rem }
 button:enabled:hover { background: var(--selection) }
 .info { padding: .6rem 1.35rem; overflow: auto }
 .info p { margin: .35rem 0 }
-.line,.divider { border-bottom: 1px solid #c6c3bc; padding-bottom: .28rem; line-height: 1.38 }
+.line,.divider { border-bottom: 1px solid var(--line); padding-bottom: .28rem; line-height: 1.38 }
 .divider { display: flex; align-items: center; margin-bottom: .75rem }
 .info span { color: var(--blue) }
-.info .status { background: #70849a; color: white; padding: .24rem .46rem; display: inline-block }
-.info .approved { background: #62a77b }
+.info .status { background: #5b7189; border-radius:var(--radius); color: white; padding: .24rem .46rem; display: inline-block }
+.info .approved { background: #347950 }
 label + label { margin-left: 1.3rem }
 .confirm { padding:1.3rem; max-width:35rem; line-height:1.5 }
 .confirm h4 { margin:1em 0 .25em }
