@@ -14,3 +14,4 @@ __pycache__/
 /DeloAOKB-server.zip
 
 .venv/
+/.delo-secrets/

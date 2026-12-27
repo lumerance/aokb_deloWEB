@@ -78,6 +78,9 @@ def matches(value, encoded):
 
 
 def connect(path):
+    if path is None:
+        from postgres import Database
+        return Database()
     db = sqlite3.connect(path, timeout=15)
     db.row_factory = sqlite3.Row
     db.execute('PRAGMA foreign_keys=ON')
@@ -94,6 +97,22 @@ def index_document(db, doc):
 
 
 def initialize(db, first_password):
+    if isinstance(db, sqlite3.Connection):
+        initialize_sqlite(db)
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        if not isinstance(db, sqlite3.Connection):
+            db.schema()
+        if not db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
+            secret = password(first_password())
+            db.execute("INSERT INTO users(id,username,full_name,role,secret) VALUES (?,'admin','Администратор','admin',?)", (uid(), secret))
+            for name, kind, prefix in [('Заявки','Внутренние','П'), ('Входящие документы','Входящие','В')]:
+                group = dict(name=name, kind=kind, prefix=prefix, number_format='{prefix}-{counter}/{year}',
+                             active=True, requires_signature=False)
+                db.execute('INSERT INTO groups VALUES (?,?)', (name, dump(group)))
+
+
+def initialize_sqlite(db):
     db.executescript("""
     PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS users(
@@ -136,13 +155,6 @@ def initialize(db, first_password):
             db.execute('CREATE INDEX readers_doc ON document_readers(doc)')
             for row in db.execute('SELECT data FROM documents'):
                 index_document(db, json.loads(row[0]))
-        if not db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
-            secret = password(first_password())
-            db.execute("INSERT INTO users(id,username,full_name,role,secret) VALUES (?,'admin','Администратор','admin',?)", (uid(), secret))
-            for name, kind, prefix in [('Заявки','Внутренние','П'), ('Входящие документы','Входящие','В')]:
-                group = dict(name=name, kind=kind, prefix=prefix, number_format='{prefix}-{counter}/{year}',
-                             active=True, requires_signature=False)
-                db.execute('INSERT INTO groups VALUES (?,?)', (name, dump(group)))
 
 
 def page(items, query):
@@ -186,7 +198,7 @@ def login(db, body, address):
     name = field(body, 'username', 80, True)
     t = check_attempts(db, address)
     db.execute('DELETE FROM sessions WHERE expires<=?', (t,))
-    row = db.execute('SELECT * FROM users WHERE username=?', (name,)).fetchone()
+    row = db.execute('SELECT * FROM users WHERE lower(username)=lower(?)', (name,)).fetchone()
     valid = matches(body.get('password',''), row['secret'] if row else '00'*16+':'+'00'*32)
     if not valid or not row or not row['active']:
         failed_attempt(db, address, t)
@@ -302,8 +314,8 @@ def directory(db, actor, token, method, path, body, query):
         if method=='DELETE':
             allowed(key!=actor['id'])
             # Keep all historical references, including registrations and drafts.
-            used=db.execute('''SELECT 1 FROM documents WHERE owner=? OR instr(data,?)
-                               UNION ALL SELECT 1 FROM versions WHERE instr(data,?) LIMIT 1''',(key,key,key)).fetchone()
+            used=db.execute('''SELECT 1 FROM documents WHERE owner=? OR instr(data,?)>0
+                               UNION ALL SELECT 1 FROM versions WHERE instr(data,?)>0 LIMIT 1''',(key,key,key)).fetchone()
             check(not used,'Сотрудник связан с документами. Заблокируйте учётную запись.',409)
             db.execute('DELETE FROM users WHERE id=?',(key,))
             audit(db,actor,'user')
@@ -314,7 +326,7 @@ def directory(db, actor, token, method, path, body, query):
         check(merged['role'] in ROLES and ('active' not in body or isinstance(body['active'],bool)))
         db.execute('UPDATE users SET full_name=?,position=?,department=?,active=?,role=? WHERE id=?',
                    (field(merged,'full_name',200,True),field(merged,'position',160),field(merged,'department',160),
-                    merged['active'],merged['role'],key))
+                    int(merged['active']),merged['role'],key))
         if not merged['active'] or target['role']!=merged['role']:
             db.execute('DELETE FROM sessions WHERE user_id=?',(key,))
     audit(db,actor,'user')

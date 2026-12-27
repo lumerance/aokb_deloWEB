@@ -27,6 +27,8 @@ def backup(source, destination):
 
 
 if __name__ == '__main__':
+    if os.getenv("DELO_DB") == "postgres":
+        raise SystemExit("Для PostgreSQL используйте pg_dump, см. docs/postgres.md")
     parser = ArgumentParser()
     parser.add_argument('destination', type=Path)
     parser.add_argument('--data-dir', default=Path(__file__).resolve().parents[1]/'data', type=Path)

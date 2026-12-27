@@ -6,7 +6,7 @@ import {once} from 'node:events'
 test('Два сеанса, решение, новая версия, рассылка и перезапуск реального сервера',async({browser},info)=>{
   const password=randomUUID()
   const run=()=>spawn('python3',['backend/server.py','--port',url ? new URL(url).port : '0','--data-dir',info.outputPath('db')],{
-    env:{...process.env,DELO_ADMIN_PASSWORD:password},stdio:['ignore','pipe','inherit'],
+    env:{...process.env,DELO_DB:process.env.DELO_TEST_POSTGRES==='1'?'postgres':'sqlite',DELO_ADMIN_PASSWORD:password},stdio:['ignore','pipe','inherit'],
   })
   let url=''
   let server=run()

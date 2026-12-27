@@ -9,3 +9,4 @@
 !backend/*.py
 
 !backend/requirements.txt
+!backend/*.sql

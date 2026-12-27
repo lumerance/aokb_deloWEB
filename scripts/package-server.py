@@ -11,11 +11,11 @@ files = list(web.glob('assets/*')) + [web/name for name in ('index.html', 'delo.
 if not any(b'/api/v1' in path.read_bytes() for path in web.glob('assets/*.js')):
     raise SystemExit('Выполните npm run build:server')
 files.extend(root/'backend'/name for name in (
-    'server.py', 'preview.py', 'realtime.py', 'storage.py', 'documents.py', 'incoming.py', 'workflow.py', 'backup.py'))
+    'server.py', 'postgres.py', 'migrate_postgres.py', '001_postgres.sql', 'requirements.txt', 'preview.py', 'realtime.py', 'storage.py', 'documents.py', 'incoming.py', 'workflow.py', 'backup.py'))
 with ZipFile(target, 'x', ZIP_DEFLATED) as archive:
     # Include the portable Python implementation, without native speedups.
     package = distribution('websockets')
-    if 'websockets=='+package.version != (root/'backend/requirements.txt').read_text().strip():
+    if 'websockets=='+package.version not in (root/'backend/requirements.txt').read_text().splitlines():
         raise SystemExit('Установите зависимости из backend/requirements.txt')
     for file in package.files:
         if file.parts[0] == 'websockets' and file.suffix == '.py':
@@ -25,5 +25,6 @@ with ZipFile(target, 'x', ZIP_DEFLATED) as archive:
     for path in files:
         archive.write(path, 'DeloAOKB/'+path.relative_to(root).as_posix())
     archive.write(root/'scripts/start-office.sh', 'DeloAOKB/scripts/start-office.sh')
+    archive.write(root/'docs/postgres.md', 'DeloAOKB/postgres.md')
     archive.write(root/'docs/server.md', 'DeloAOKB/README.md')
 print(target)

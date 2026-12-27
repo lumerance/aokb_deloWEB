@@ -201,8 +201,13 @@ def main():
     if not (WEB/'index.html').exists():
         raise SystemExit('Не найдена сборка dist-server. Выполните npm run build:server или распакуйте готовый архив.')
     os.umask(0o077)
-    args.data_dir.mkdir(parents=True, exist_ok=True)
-    database = args.data_dir/'delo.sqlite3'
+    engine = os.environ.get('DELO_DB', 'sqlite')
+    if engine not in ('sqlite','postgres'):
+        parser.error('DELO_DB: sqlite или postgres')
+    database = None
+    if engine == 'sqlite':
+        args.data_dir.mkdir(parents=True, exist_ok=True)
+        database = args.data_dir/'delo.sqlite3'
     with closing(connect(database)) as db:
         try:
             initialize(db, bootstrap)
@@ -211,7 +216,7 @@ def main():
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         server.database = database
         server.subscribers = Subscribers()
-        print(f'ДелоАОКБ — http://{args.host}:{server.server_port}/  База: {database}', flush=True)
+        print(f'ДелоАОКБ — http://{args.host}:{server.server_port}/  База: {database or engine}', flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

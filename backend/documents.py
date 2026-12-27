@@ -156,7 +156,7 @@ def attach(db, doc, actor, upload):
     info = dict(id=uid(), filename=name, size_bytes=len(content))
     text = ''
     if name.lower().endswith(('.txt', '.md', '.csv')):
-        text = content[:1024**2].decode('utf-8', 'replace').casefold()
+        text = content[:1024**2].decode('utf-8', 'replace').replace(chr(0), ' ').casefold()
     db.execute('INSERT INTO files VALUES (?,?,?,?)', (info['id'], doc['id'], content, text))
     doc['attachments'].append(info)
     audit(db, actor, 'upload', doc, len(content))
@@ -328,6 +328,6 @@ def documents(db, actor, method, path, body, query, uploads):
         check(any(f['id'] == tail[1] for f in doc['attachments']), 'Файл не найден', 404)
         doc['attachments'] = [f for f in doc['attachments'] if f['id'] != tail[1]]
         db.execute('''DELETE FROM files WHERE id=? AND doc=? AND NOT EXISTS
-                      (SELECT 1 FROM versions WHERE doc=? AND instr(data,?))''', (tail[1], doc['id'], doc['id'], tail[1]))
+                      (SELECT 1 FROM versions WHERE doc=? AND instr(data,?)>0)''', (tail[1], doc['id'], doc['id'], tail[1]))
         return write(db, doc, actor, 'update')
     raise Problem(404, 'Метод недоступен')

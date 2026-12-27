@@ -23,6 +23,7 @@ COPY backend/requirements.txt backend/requirements.txt
 RUN python -m pip install --no-cache-dir -r backend/requirements.txt
 COPY --from=server-build /app/dist-server/ dist-server/
 COPY backend/*.py backend/
+COPY backend/*.sql backend/
 RUN mkdir data /ipc && chown 10001:10001 /ipc && chmod -R a+rX dist-server backend && chown 10001:10001 data
 USER 10001:10001
 EXPOSE 8080
