@@ -7,3 +7,5 @@
 !src/
 !nginx.conf
 !backend/*.py
+
+!backend/requirements.txt

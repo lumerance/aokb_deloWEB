@@ -36,6 +36,7 @@ export const userName = (id: string) => activeUsers.value.find(u => u.id === id)
   ?? accounts.value.find(u => u.id === id)?.full_name ?? 'Недоступный пользователь'
 export const errorText = (e: unknown) => e instanceof Error ? e.message : 'Не удалось сохранить данные'
 const sessionKey = 'delo-aokb.session:' + base
+const tab = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
 let token = ''
 let session = 0
 
@@ -52,6 +53,7 @@ export async function request(path: string, method = 'GET', body?: unknown) {
   const headers = new Headers()
   if (token) headers.set('Authorization', 'Bearer ' + token)
   if (body !== undefined && !(body instanceof FormData)) headers.set('Content-Type', 'application/json')
+  if (method !== 'GET' && me.value?.delo_backend) headers.set('X-Delo-Tab',tab)
   const res = await fetch(base + path, { method, headers, body: body instanceof FormData ? body : JSON.stringify(body), cache: 'no-store' })
   const data = await res.json().catch(() => null)
   if (started !== session) throw Error('Сеанс завершён')
@@ -182,4 +184,60 @@ export function uploadAttachment(path:string,file:File,progress:(percent:number)
     }
     xhr.send(body)
   })
+}
+
+// Authenticate in the first frame so bearer tokens never appear in request URLs.
+export function subscribeToChanges(refresh: () => void) {
+  const account = me.value
+  const url = new URL(base + '/events', location.href)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  let socket: WebSocket | undefined
+  let stopped = false
+  let ready = false
+  let delay = 500
+  let retry: number | undefined
+  let timeout: number | undefined
+
+  function reconnect() {
+    if (stopped || account !== me.value) return
+    ready = false
+    retry = window.setTimeout(connect, delay)
+    delay = Math.min(delay * 2, 15000)
+  }
+  function connect() {
+    if (stopped || account !== me.value) return
+    let ws: WebSocket
+    try { ws = new WebSocket(url) }
+    catch { reconnect(); return }
+    socket = ws
+    timeout = window.setTimeout(() => ws.close(), 10000)
+    ws.onopen = () => {
+      if (!stopped && account === me.value) ws.send(tab+' '+token)
+    }
+    ws.onmessage = event => {
+      if (stopped || account !== me.value) return
+      if (event.data === 'ready') {
+        clearTimeout(timeout)
+        delay = 500
+        ready = true
+      }
+      // Also reconcile changes made before the handshake or during a disconnect.
+      if (event.data === 'changed' || event.data === 'ready') refresh()
+    }
+    ws.onclose = event => {
+      clearTimeout(timeout)
+      if (stopped || account !== me.value) return
+      if (event.code === 4401) clearSession()
+      else reconnect()
+    }
+  }
+  connect()
+  const fallback = window.setInterval(() => { if (!ready) refresh() }, 15000)
+  return () => {
+    stopped = true
+    clearTimeout(retry)
+    clearTimeout(timeout)
+    clearInterval(fallback)
+    socket?.close()
+  }
 }

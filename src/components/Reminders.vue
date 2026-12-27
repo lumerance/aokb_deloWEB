@@ -4,34 +4,45 @@ import { Bell } from '@lucide/vue'
 import DropMenu from './DropMenu.vue'
 import { documents, formatDate, now, allDocuments, type DocumentRow } from '../documents'
 import { myStep, fetchWorkflow, owner, pending } from '../workflow'
-import { accessLost, me, online, pages } from '../users'
+import { accessLost, me, online, pages, subscribeToChanges } from '../users'
 import { unread } from '../incoming'
 import { fromServer, refreshWorkspace } from '../server'
 
 defineEmits<{open:[row:DocumentRow]}>()
 now.value = Date.now()
 const timer = window.setInterval(() => { now.value = Date.now() }, 30000)
-const poll = online ? window.setInterval(() => {
+const poll = online && !me.value?.delo_backend ? window.setInterval(() => {
   if (!document.hidden && !document.querySelector('dialog[open]')) void load()
-},me.value?.delo_backend ? 15000 : 120000) : undefined
+},120000) : undefined
 function onVisible() {
-  if (me.value?.delo_backend && !document.hidden && !document.querySelector('dialog[open]')) void load()
+  if (me.value?.delo_backend && !document.hidden) void load()
 }
 document.addEventListener('visibilitychange',onVisible)
 onUnmounted(() => {
   document.removeEventListener('visibilitychange',onVisible)
   clearInterval(timer)
   clearInterval(poll)
+  disposed = true
+  unsubscribe?.()
+  clearTimeout(retry)
 })
 const failed = ref(false)
 const loading = ref(false)
+let retry: number | undefined
+let disposed = false
+let pendingRefresh = false
 async function load() {
   const account = me.value
-  if (!online || !account || loading.value) return
+  if (!online || !account || disposed) return
+  clearTimeout(retry)
+  if (loading.value) { pendingRefresh = true; return }
   loading.value = true
   failed.value = false
   try {
-    if (account.delo_backend) return await refreshWorkspace()
+    if (account.delo_backend) {
+      if (await refreshWorkspace() === false) pendingRefresh = true
+      return
+    }
     const reviews = await pages('/documents','documents',{section:'review'})
     if (account !== me.value) return
     const known = new Set(allDocuments.value.map(row => row.remoteId))
@@ -56,10 +67,20 @@ async function load() {
       }
     }
     await Promise.all(Array.from({length:4},worker))
-  } catch { failed.value = true }
-  finally { loading.value = false }
+  } catch {
+    failed.value = true
+    if (!disposed && account.delo_backend) retry = window.setTimeout(load, 3000)
+  }
+  finally {
+    loading.value = false
+    if (pendingRefresh && account === me.value) {
+      pendingRefresh = false
+      void load()
+    }
+  }
 }
-void load()
+const unsubscribe = me.value?.delo_backend ? subscribeToChanges(load) : undefined
+if (!unsubscribe) void load()
 const reminders = computed(() => documents.value.flatMap(row => {
   const step = myStep(row)
   if (!step && owner(row) && row.flow) {

@@ -49,7 +49,8 @@ export async function refreshWorkspace() {
   const account = me.value
   if (!account?.delo_backend) return
   const [rows] = await Promise.all([pages('/documents','documents'),refreshUsers()])
-  if (number !== refreshNumber || account !== me.value || document.querySelector('dialog[open]')) return
+  if (account !== me.value) return
+  if (number !== refreshNumber) return false
   const current = new Map(allDocuments.value.map(r=>[r.remoteId,r]))
   allDocuments.value = rows.map(item => {
     const fresh = fromServer(item,account)

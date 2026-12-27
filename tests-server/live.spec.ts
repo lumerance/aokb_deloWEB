@@ -5,11 +5,11 @@ import {once} from 'node:events'
 
 test('Два сеанса, решение, новая версия, рассылка и перезапуск реального сервера',async({browser},info)=>{
   const password=randomUUID()
-  const run=()=>spawn('python3',['backend/server.py','--port','0','--data-dir',info.outputPath('db')],{
+  const run=()=>spawn('python3',['backend/server.py','--port',url ? new URL(url).port : '0','--data-dir',info.outputPath('db')],{
     env:{...process.env,DELO_ADMIN_PASSWORD:password},stdio:['ignore','pipe','inherit'],
   })
-  let server=run()
   let url=''
+  let server=run()
   async function ready(){
     const [line]=await once(server.stdout,'data')
     url=line.toString().match(/http:\/\/[^ ]+/)[0]
@@ -24,6 +24,10 @@ test('Два сеанса, решение, новая версия, рассыл
   const adminContext=await browser.newContext()
   const admin=await adminContext.newPage()
   const user=await browser.newPage()
+  const signals:string[]=[]
+  user.on('websocket',ws=>{
+    if (ws.url().endsWith('/api/v1/events')) ws.on('framereceived',frame=>signals.push(String(frame.payload)))
+  })
   for (const p of [admin,user]) {
     p.on('pageerror',e=>console.error(e.message))
     p.on('response',r=>{if(r.status()>=400)console.error(r.status(),r.url())})
@@ -63,6 +67,7 @@ test('Два сеанса, решение, новая версия, рассыл
     await click(admin,'Создать')
     await expect(admin.locator('tbody')).toContainText('Заместитель')
     await login(user,'reviewer')
+    await expect.poll(()=>signals).toContain('ready')
     await click(admin,'Регистрация')
     await click(admin,'Проект документа')
     await admin.getByLabel('Название проекта').fill('Заявка на ремонт')
@@ -71,6 +76,7 @@ test('Два сеанса, решение, новая версия, рассыл
     await admin.getByRole('option',{name:/Тестовый визирующий/}).click()
     await admin.getByLabel('Загрузить файлы').setInputFiles({name:'Смета.txt',mimeType:'text/plain',buffer:Buffer.from('Сумма 10')})
     await send()
+    await expect(user.locator('a[href="#/list/review/0"] span')).toHaveText('1')
     await open(user,'review',number)
     await expect(user.locator('dialog')).toContainText('Испытание прототипа')
     await expect(user.locator('dialog')).toContainText('Смета.txt')
@@ -114,6 +120,9 @@ test('Два сеанса, решение, новая версия, рассыл
     await expect(parallel.getByLabel('Рег. №')).toHaveValue(second)
     await Promise.all([parallel.waitForResponse(r=>r.request().method()==='DELETE' && r.url().includes('/incoming/number/')),parallel.keyboard.press('Escape')])
     await parallel.close()
+    await user.goto(url+'#/list/incoming/1')
+    await expect(user.getByRole('button',{name:first})).toHaveCount(0)
+    signals.length=0
     await form.getByLabel('Содержание').fill('Инструкция по учёту')
     await form.getByLabel('Загрузить файлы').setInputFiles(['src/protocol.docx','src/agenda.pdf'])
     await form.getByLabel('Найти получателя').fill('тестовый')
@@ -121,7 +130,9 @@ test('Два сеанса, решение, новая версия, рассыл
     await click(admin,'Отправить на ознакомление')
     await click(admin,'Отправить')
     await expect(form.getByText('Журнал передачи',{exact:false})).toBeVisible()
-    await open(user,'incoming',new RegExp(first))
+    await expect.poll(()=>signals).toContain('changed')
+    await expect(user.locator('.reminders b')).toHaveText('1')
+    await user.getByRole('button',{name:first}).click()
     await expect(user.locator('dialog')).toContainText('1/2')
     await user.locator('dialog').getByText('Ознакомился').click()
     await expect(user.locator('dialog').getByText('Ознакомлен',{exact:true})).toBeVisible()
@@ -143,13 +154,17 @@ test('Два сеанса, решение, новая версия, рассыл
     await click(admin,'Отправить на ознакомление')
     await click(admin,'Отправить')
     await expect(form.getByText('Журнал передачи',{exact:false})).toBeVisible()
-    await open(user,'incoming',new RegExp(second))
+    await expect(user.locator('a[href="#/list/incoming/1"] span')).toHaveText('1')
+    await user.getByLabel('Напоминания').click()
+    await user.getByRole('button',{name:/Отмена инструкции/}).click()
     await expect(user.locator('.reminders b')).toHaveText('1')
     await user.getByRole('button',{name:'№ '+first+' от'}).click()
     const prior=user.getByRole('dialog',{name:'Входящий документ № '+first})
     await expect(prior).toContainText(second)
     await expect(prior).toContainText('1/2')
-    await user.keyboard.press('Escape')
+    await expect(prior.locator('.incoming')).not.toHaveAttribute('inert','')
+    await prior.getByRole('button',{name:'Закрыть',exact:true}).first().click()
+    await expect(prior).toHaveCount(0)
     await expect(user.locator('.reminders b')).toHaveText('1')
     await user.locator('dialog').getByText('Ознакомился').click()
     await expect(user.locator('.reminders b')).toHaveCount(0)
@@ -159,10 +174,15 @@ test('Два сеанса, решение, новая версия, рассыл
     await expect(user.getByLabel('Логин')).toBeVisible()
     await user.reload()
     await expect(user.getByLabel('Логин')).toBeVisible()
+    let resumed=false
+    admin.on('websocket', ws=>ws.on('framereceived',frame=>{
+      if (frame.payload==='ready') resumed=true
+    }))
     await stop()
     server=run()
     await ready()
-    await login(admin,'admin')
+    await expect.poll(()=>resumed).toBe(true)
+    await admin.keyboard.press('Escape')
     await open(admin,'incoming',new RegExp(first))
     await expect(form).toContainText('Ознакомились 1 из 1')
     await expect(form).toContainText('1/2')

@@ -1,4 +1,4 @@
-"""Single-origin HTTP server for the local prototype. No runtime dependencies."""
+"""Single-origin HTTP server for the local prototype."""
 import argparse
 from contextlib import closing
 from email.parser import BytesParser
@@ -15,6 +15,7 @@ import sys
 from urllib.parse import urlsplit, parse_qsl, unquote
 
 from documents import documents
+from realtime import Subscribers
 from storage import Problem, authenticated, check, connect, directory, dump, initialize, login
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -115,9 +116,16 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch(self):
         try:
             url = urlsplit(self.path)
+            if url.path == '/api/v1/events' and self.command == 'GET':
+                return self.server.subscribers.serve(self)
             if url.path.startswith('/api/v1/'):
                 path = [unquote(k) for k in url.path[8:].split('/')]
                 data = self.api(path, dict(parse_qsl(url.query, max_num_fields=40)))
+                directory_changed = path[:2] == ['admin', 'users'] and len(path) <= 3
+                documents_changed = path[0] in ('documents', 'incoming') and path[:2] != ['incoming', 'number']
+                if self.command != 'GET' and (documents_changed or directory_changed):
+                    self.server.subscribers.publish(data, self.headers['Authorization'][7:],
+                                                    self.headers.get('X-Delo-Tab'), directory_changed)
                 if isinstance(data, bytes):
                     return self.reply(200, data, 'application/octet-stream')
                 return self.reply(200, data)
@@ -163,6 +171,7 @@ def main():
             raise SystemExit(str(e)) from None
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         server.database = database
+        server.subscribers = Subscribers()
         print(f'ДелоАОКБ — http://{args.host}:{server.server_port}/  База: {database}', flush=True)
         try:
             server.serve_forever()

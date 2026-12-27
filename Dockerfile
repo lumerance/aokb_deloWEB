@@ -10,6 +10,8 @@ RUN npm run build:server
 
 FROM python:3.12-slim AS server
 WORKDIR /app
+COPY backend/requirements.txt backend/requirements.txt
+RUN python -m pip install --no-cache-dir -r backend/requirements.txt
 COPY --from=server-build /app/dist-server/ dist-server/
 COPY backend/*.py backend/
 RUN mkdir data && chmod -R a+rX dist-server backend && chown 10001:10001 data
