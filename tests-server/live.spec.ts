@@ -136,6 +136,9 @@ test('Два сеанса, решение, новая версия, рассыл
     await expect(user.locator('.reminders b')).toHaveText('1')
     await user.getByRole('button',{name:first}).click()
     await expect(user.locator('dialog')).toContainText('1/2')
+    if (process.env.DELO_PREVIEW_SOCKET) {
+      await expect(user.locator('canvas')).toHaveAttribute('width','1400',{timeout:35000})
+    }
     await user.getByTitle('Управление файлами').click()
     await user.getByText('agenda.pdf', {exact:true}).click()
     await expect(user.locator('canvas')).toHaveAttribute('width','1400')

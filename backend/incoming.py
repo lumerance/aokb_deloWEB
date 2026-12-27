@@ -32,6 +32,8 @@ def register(db, doc, body):
     card = {k: field(data, k, 20000) for k in (
         'copy', 'access', 'composition', 'delivery', 'postalNumber', 'content', 'rubrics',
         'links', 'note', 'covering', 'addressees')}
+    card['access'] = card['access'] or 'Общий'
+    check(card['access'] in ('Общий', 'Ограниченный', 'Закрытый'), 'Неизвестный уровень доступа')
     card.update(documentType=field(data, 'documentType', 150),
                 executor=field(data, 'executor', 500), references=references(db, doc, data))
     card.update(fact=day(data, 'fact'), correspondents=[], instructions=[], deliveries=[],
@@ -56,6 +58,7 @@ def register(db, doc, body):
 def distribute(db, doc, recipients):
     card = doc['incoming']
     existing = {r['userId'] for r in card['deliveries']}
+    check(not existing or card.get('access') != 'Закрытый', 'Список получателей закрыт', 403)
     added = people(db, recipients)
     check(added and existing.isdisjoint(added), 'Выберите новых получателей')
     check(len(existing)+len(added) <= 500)

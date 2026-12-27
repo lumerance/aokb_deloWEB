@@ -204,6 +204,27 @@ class BackendTest(unittest.TestCase):
         self.assertEqual(self.call(self.first, 'GET', 'documents')['total'], 1)
         self.assertEqual(self.call(self.second, 'GET', 'documents')['total'], 0)
 
+    def test_incoming_privacy_and_preview(self):
+        card = dict(access='Закрытый', recipients=[self.first['id'],self.second['id']], correspondents=[],
+                    instructions=[dict(executors=[self.first['id']],text='Личное поручение')])
+        body = dict(group='Входящие документы', date=self.date, subject='Письмо', send=True, incoming=card)
+        doc = self.call(self.clerk,'POST','incoming',body,files=[('sample.docx',b'original')])
+        path = 'documents/'+doc['id']
+        preview = path+'/attachments/'+doc['attachments'][0]['id']+'/preview'
+        self.denied(404,self.pending,'GET',preview)
+        self.assertEqual(self.call(self.first,'GET',preview),('sample.docx',b'original'))
+        self.denied(403,self.clerk,'POST',path+'/distribute',dict(revision=1,recipients=[self.pending['id']]))
+        for access in ('Закрытый','Ограниченный'):
+            card['access'] = access
+            message = self.call(self.clerk,'POST','incoming',body)
+            view = self.call(self.second,'GET','documents/'+message['id'])
+            self.assertNotIn('Личное поручение',str(view))
+            self.assertNotIn(self.first['id'],str(view))
+            self.assertIn('Личное поручение',str(self.call(self.first,'GET','documents/'+message['id'])))
+            self.assertEqual(self.call(self.second,'GET','documents',query={'q':'Личное поручение'})['total'],0)
+        card['access']='unknown'
+        self.denied(422,self.clerk,'POST','incoming',body)
+
     def test_backup(self):
         with self.db:
             login(self.db, dict(username='clerk', password=self.password), 'local')

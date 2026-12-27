@@ -1,12 +1,41 @@
 services:
+  converter:
+    build:
+      context: .
+      target: converter
+    environment:
+      DELO_PREVIEW_SOCKET: /ipc/preview.sock
+    network_mode: none
+    volumes:
+      - ipc:/ipc
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    pids_limit: 128
+    restart: unless-stopped
   server:
     build:
       context: .
       target: server
+    depends_on: [converter]
+    environment:
+      DELO_PREVIEW_SOCKET: /ipc/preview.sock
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
     volumes:
       - delo-data:/app/data
+      - ipc:/ipc:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready',timeout=3)"]
+      interval: 30s
+      timeout: 5s
     restart: unless-stopped
 volumes:
   delo-data:
+  ipc:

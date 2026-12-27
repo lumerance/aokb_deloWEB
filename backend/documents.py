@@ -25,6 +25,10 @@ def visible(db, doc, who):
             card = doc['incoming']
             refs = [r if reference_target(db, r['id'], who) else {}
                     for r in card.get('references', [])]
+            if card.get('access') in ('Ограниченный', 'Закрытый'):
+                tasks = [dict(t, executors=[who]) for t in card['instructions'] if who in t['executors']]
+                card = dict(card, recipients=[who], instructions=tasks, addressees='')
+                doc = dict(doc, resolution='\n'.join(t['text'] for t in tasks))
             doc = dict(doc, incoming=dict(card, deliveries=[delivery], references=refs))
         return dict(doc, unread=bool(delivery and 'readAt' not in delivery))
     if not owner and doc['status'] == 'Черновик':
@@ -252,15 +256,17 @@ def retrieve(db, view, tail):
     if tail == ['versions']:
         rows = db.execute('SELECT version,data FROM versions WHERE doc=? AND version<?', (key, number))
         return dict(versions=[dict(version_number=v, document_id=key, snapshot=json.loads(data)) for v, data in rows])
-    if len(tail) == 2 and tail[0] == 'attachments':
-        def includes(snapshot):
-            return any(f['id'] == tail[1] for f in snapshot['attachments'])
+    if len(tail) in (2,3) and tail[0] == 'attachments' and tail[2:] in ([], ['preview']):
+        def snapshots():
+            yield view
+            for row in db.execute('SELECT data FROM versions WHERE doc=? AND version<? ORDER BY version DESC', (key, number)):
+                yield json.loads(row[0])
 
-        if includes(view) or any(includes(json.loads(row[0])) for row in db.execute(
-                'SELECT data FROM versions WHERE doc=? AND version<? ORDER BY version DESC', (key, number))):
+        item = next((f for snap in snapshots() for f in snap['attachments'] if f['id']==tail[1]), None)
+        if item:
             file = db.execute('SELECT content FROM files WHERE doc=? AND id=?', (key, tail[1])).fetchone()
             if file:
-                return file[0]
+                return (item['filename'], file[0]) if len(tail)==3 else file[0]
     raise Problem(404, 'Запись недоступна')
 
 

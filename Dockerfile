@@ -8,13 +8,22 @@ COPY src/ src/
 FROM source AS server-build
 RUN npm run build:server
 
+FROM python:3.12-slim AS converter
+RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-writer libreoffice-calc libreoffice-impress fonts-liberation fontconfig && rm -rf /var/lib/apt/lists/* \
+    && mkdir /ipc && chown 10001:10001 /ipc
+COPY backend/preview.py backend/storage.py /worker/
+RUN chmod -R a+rX /worker
+ENV HOME=/tmp
+USER 10001:10001
+CMD ["python3", "-B", "/worker/preview.py"]
+
 FROM python:3.12-slim AS server
 WORKDIR /app
 COPY backend/requirements.txt backend/requirements.txt
 RUN python -m pip install --no-cache-dir -r backend/requirements.txt
 COPY --from=server-build /app/dist-server/ dist-server/
 COPY backend/*.py backend/
-RUN mkdir data && chmod -R a+rX dist-server backend && chown 10001:10001 data
+RUN mkdir data /ipc && chown 10001:10001 /ipc && chmod -R a+rX dist-server backend && chown 10001:10001 data
 USER 10001:10001
 EXPOSE 8080
 CMD ["python3", "-B", "backend/server.py", "--host", "0.0.0.0"]

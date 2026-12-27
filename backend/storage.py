@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -207,7 +208,7 @@ def catalogue(db):
 
 def directory(db, actor, token, method, path, body, query):
     if path == ['auth','me'] and method == 'GET':
-        return dict(**profile(actor), delo_backend=True)
+        return dict(**profile(actor), delo_backend=True, office_preview=bool(os.getenv("DELO_PREVIEW_SOCKET")))
     if path == ['auth','logout'] and method == 'POST':
         db.execute('DELETE FROM sessions WHERE token=?', (digest(token),))
         audit(db, actor, 'logout')

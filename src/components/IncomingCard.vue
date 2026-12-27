@@ -37,7 +37,7 @@ const data=reactive<Incoming>(original?.incoming ? structuredClone(toRaw(origina
   instructions:original?.resolution ? [{...instruction(),author:original.author ?? '',text:original.resolution,plan:original.due}] : [],
   recipients:[],deliveries:[]
 })
-const accessOptions=['Общий','Ограниченный']
+const accessOptions=['Общий','Ограниченный','Закрытый']
 const deliveryOptions=['VipNet','эл.почта','Заказное письмо']
 const types=ref([...new Set([base.group,'Входящие документы',...groups.filter(g=>g.startsWith('Входящие'))])])
 const dialog=ref<'send'|'leave'|'journal'|'resolution'|'extend'>()
@@ -240,7 +240,7 @@ function saveResolution() {
           <button v-if="owner && !sent" @click="editing=true">Изменить реквизиты</button>
           <button v-if="owner && !original.incoming" @click="dialog='resolution'">Ввести резолюцию</button>
           <button v-if="owner && original.incoming && !sent" class="send" @click="editing=true; check()">Отправить на ознакомление</button>
-          <button v-if="owner && sent" @click="error=''; dialog='extend'">Добавить получателей</button>
+          <button v-if="owner && sent && data.access!=='Закрытый'" @click="error=''; dialog='extend'">Добавить получателей</button>
           <button v-if="unread(original)" class="send" @click="read">Ознакомился</button>
         </template>
         <button v-if="original?.incoming" @click="dialog='journal'"><History :size="16"/>Журнал передачи ({{journal.length}})</button>
@@ -258,7 +258,7 @@ function saveResolution() {
             <label>Рег. №<input :value="base.id" :title="base.id" readonly placeholder="Автоматически"></label>
             <label>От<input v-model="base.date" @change="refreshNumber" type="date" aria-label="Дата регистрации"></label>
             <label>Экз. №<input v-model="data.copy"></label>
-            <label>Доступ<select v-model="data.access" aria-label="Доступ" title="Реквизит документа. Состав получателей задаётся в поле «Кому».">
+            <label>Доступ<select v-model="data.access" aria-label="Доступ" title="Общий — участники видят получателей и поручения. Ограниченный — только свои. Закрытый — дополнительно запрещает расширение рассылки.">
               <option v-if="!accessOptions.includes(data.access)">{{data.access}}</option>
               <option v-for="name in accessOptions" :key="name">{{name}}</option>
             </select></label>

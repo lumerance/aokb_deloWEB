@@ -1,5 +1,5 @@
 import type { DocumentRow } from './documents'
-import { fetchAttachment, request, uploadAttachment } from './users'
+import { me, fetchAttachment, request, uploadAttachment } from './users'
 import { docUrl, owner } from './workflow'
 
 interface Attachment { id:string; filename:string; previewId?:string; state?:string }
@@ -42,7 +42,10 @@ export async function readFiles(row:DocumentRow,detail:any) {
       file = new File([blob],filename,{type:blob.type})
       ids.set(file,id)
     }
-    previews.set(file,{state,path:previewId ? endpoint(row)+'/'+encodeURIComponent(previewId) : undefined})
+    const office = me.value?.office_preview && /\.(docx?|xlsx?|pptx?|od[stp]|rtf)$/i.test(filename)
+    const path = previewId ? endpoint(row)+'/'+encodeURIComponent(previewId) :
+      office ? endpoint(row)+'/'+encodeURIComponent(id)+'/preview' : undefined
+    previews.set(file,{state,path})
     files.push(file)
   }
   row.files = files

@@ -11,7 +11,7 @@ files = list(web.glob('assets/*')) + [web/name for name in ('index.html', 'delo.
 if not any(b'/api/v1' in path.read_bytes() for path in web.glob('assets/*.js')):
     raise SystemExit('Выполните npm run build:server')
 files.extend(root/'backend'/name for name in (
-    'server.py', 'realtime.py', 'storage.py', 'documents.py', 'incoming.py', 'workflow.py', 'backup.py'))
+    'server.py', 'preview.py', 'realtime.py', 'storage.py', 'documents.py', 'incoming.py', 'workflow.py', 'backup.py'))
 with ZipFile(target, 'x', ZIP_DEFLATED) as archive:
     # Include the portable Python implementation, without native speedups.
     package = distribution('websockets')
@@ -24,5 +24,6 @@ with ZipFile(target, 'x', ZIP_DEFLATED) as archive:
             archive.write(file.locate(), 'DeloAOKB/backend/websockets/LICENSE')
     for path in files:
         archive.write(path, 'DeloAOKB/'+path.relative_to(root).as_posix())
+    archive.write(root/'scripts/start-office.sh', 'DeloAOKB/scripts/start-office.sh')
     archive.write(root/'docs/server.md', 'DeloAOKB/README.md')
 print(target)

@@ -17,6 +17,7 @@ from urllib.parse import urlsplit, parse_qsl, unquote
 
 from documents import documents
 from realtime import Subscribers
+from preview import preview
 from storage import Problem, authenticated, check, connect, directory, dump, initialize, login
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -125,6 +126,10 @@ class Handler(BaseHTTPRequestHandler):
             actor = authenticated(db, token)
             self.actor_id = actor['id']
             if path[0] in ('documents', 'incoming'):
+                if method == 'GET' and len(path)==5 and path[2]=='attachments' and path[4]=='preview':
+                    filename, content = documents(db, actor, method, path, body, query, files)
+                    db.commit()
+                    return preview(filename, content)
                 return documents(db, actor, method, path, body, query, files)
             return directory(db, actor, token, method, path, body, query)
 

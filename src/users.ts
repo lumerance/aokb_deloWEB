@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 export const roles = { admin: 'Администратор', clerk: 'Делопроизводитель', user: 'Пользователь', viewer: 'Наблюдатель' }
 export type Role = keyof typeof roles
 export interface UserOption { id: string; username: string; full_name: string; position?: string; department?: string; active?:boolean }
-export interface Account extends UserOption { delo_backend?:boolean; role: Role; active: boolean; allowedGroups?:string[] }
+export interface Account extends UserOption { delo_backend?:boolean; office_preview?:boolean; role: Role; active: boolean; allowedGroups?:string[] }
 export type NewUser = Omit<Account, 'id' | 'active'> & { password: string }
 
 const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '')
