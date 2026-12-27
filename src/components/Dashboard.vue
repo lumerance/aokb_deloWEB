@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { canCreateProject } from '../users'
-import { FolderOpen, FilePlus2, Inbox, ClipboardCheck, Files } from '@lucide/vue'
+import { FolderOpen, Inbox, ClipboardCheck, Files } from '@lucide/vue'
 import { counts, sections, statuses, visibleSections } from '../documents'
 
-defineEmits<{ register:[] }>()
 const icons = { incoming: FolderOpen, inbox: Inbox, review: ClipboardCheck, projects: Files }
 </script>
 
@@ -21,9 +19,6 @@ const icons = { incoming: FolderOpen, inbox: Inbox, review: ClipboardCheck, proj
     <template v-for="(title, key) in sections" :key="key">
       <section v-if="visibleSections.includes(key)" class="panel">
         <h2><component :is="icons[key]" aria-hidden="true" />{{ title }}</h2>
-        <button v-if="key==='incoming' && canCreateProject" class="register" @click="$emit('register')">
-          <FilePlus2 aria-hidden="true"/> Входящий документ
-        </button>
         <a v-for="(label, i) of statuses[key]" :key="label" :href="'#/list/' + key + '/' + i">
           {{ label }}
           <span v-if="counts[key][i]" :class="{ fresh: label === 'Новые' || label === 'На ознакомление', late: label === 'Просрочено' }">
@@ -63,7 +58,7 @@ const icons = { incoming: FolderOpen, inbox: Inbox, review: ClipboardCheck, proj
   border-bottom: 1px solid #d5dbe2;
 }
 h2 svg { width: 1.35rem; height: 1.35rem; color: #506478; stroke-width: 1.8 }
-.register, a {
+a {
   display: flex;
   height: 2.45rem;
   align-items: center;
@@ -72,9 +67,7 @@ h2 svg { width: 1.35rem; height: 1.35rem; color: #506478; stroke-width: 1.8 }
   margin: 0 .44rem;
   border-radius: var(--radius);
 }
-.register { color:var(--blue); font-weight:bold; justify-content:start; gap:.45rem; width:calc(100% - .88rem); font-size:.96rem }
-.register svg { width:1.2rem }
-.register:hover, a:hover, a:focus-visible { background: var(--hover) }
+a:hover, a:focus-visible { background: var(--hover) }
 span { min-width: 1.75rem; padding: 0 .35rem; line-height: 1.55rem; font-size: .95rem; text-align: center; border-radius: var(--radius); background: var(--subtle) }
 .fresh { background: #dceaf8; color: #1c548b; font-weight: bold }
 .late { background: #fce3e4; color: #a4262e; font-weight: bold }

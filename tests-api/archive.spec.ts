@@ -69,6 +69,7 @@ test('серверный архив, закрытая версия, PDF-копи
   await page.getByLabel('Логин').fill('alice')
   await page.getByLabel('Пароль',{exact:true}).fill('test')
   await page.getByText('Войти',{exact:true}).click()
+  await page.getByRole('button',{name:'Регистрация'}).click()
   await page.getByRole('button',{name:'Входящий документ'}).click()
   await expect(page.getByText('Зарегистрировать',{exact:true})).toBeDisabled()
   await expect(page.getByText('Отправить на ознакомление',{exact:true})).toBeDisabled()

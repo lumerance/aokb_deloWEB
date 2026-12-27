@@ -1,18 +1,18 @@
 import { allDocuments, kindOf, type DocumentRow } from './documents'
 import { canCreateProject, me, pages, refreshUsers, request, type Account } from './users'
-import { docUrl, parseWorkflow } from './workflow'
+import { docUrl, dueDate, parseWorkflow } from './workflow'
 
 export function fromServer(data: any, current: Account): DocumentRow {
-  if (!data?.id || !data.section || !data.date || (!data.due && !data.incoming)) throw Error('Неизвестный формат карточки документа')
+  if (!data?.id || !data.section || !data.date || (!data.due && !data.incoming && data.status !== 'Черновик')) throw Error('Неизвестный формат карточки документа')
   return {
     id: String(data.number || data.id), remoteId: data.id, revision: data.revision,
     restricted:Boolean(data.restricted || data.initiator_id || data.current_version_id),
     versionNumber:data.current_version_number ?? data.version_number,
     group:data.group, kind:data.kind || kindOf(data.group), subject:data.subject ?? data.title ?? '',
-    sender:data.sender, section:data.section, date:data.date, due:data.due,
+    sender:data.sender, section:data.section, date:data.date, due:dueDate(data),
     assignee_id:data.initiator_id ?? data.assignee_id ?? (data.section === 'inbox' && !data.restricted && !data.current_version_id && data.kind !== 'Проекты' ? current.id : ''), resolution:data.resolution ?? '',
     flow:data.workflow ? parseWorkflow(data.workflow) : undefined,
-    author:data.author, incoming:data.incoming, deadline:data.deadline, draftReviewers:data.draft_reviewers,
+    author:data.author, incoming:data.incoming, deadline:data.deadline, reviewDays:data.review_days, draftReviewers:data.draft_reviewers,
     details:{description:data.description ?? '',note:data.note ?? ''},
     status:data.status ?? '', unread:Boolean(data.unread), files:[],
   }
@@ -26,14 +26,14 @@ export async function loadDocuments(current: Account) {
 export async function createDocument(row: DocumentRow, current: Account) {
   if (!canCreateProject.value || current.id !== me.value?.id || current.id !== row.assignee_id) throw Error('Нет прав на создание проекта')
   const {group,subject,sender,date,due,section,assignee_id} = row
-  const extra = current.delo_backend ? {...row.details,deadline:row.deadline,draft_reviewers:row.draftReviewers} : {}
+  const extra = current.delo_backend ? {...row.details,review_days:row.reviewDays,draft_reviewers:row.draftReviewers} : {}
   const result = await request('/documents','POST',{group,subject,sender,date,due,section,assignee_id,...extra})
   const doc = result?.document ?? result
   const created = fromServer({...row,...doc,id:doc?.id},current)
-  return {...created,details:row.details,deadline:row.deadline}
+  return {...created,details:row.details,reviewDays:row.reviewDays}
 }
 
-export async function updateDocument(row: DocumentRow, changes: Pick<Partial<DocumentRow>,'subject'|'resolution'|'due'|'date'|'deadline'> & {description?:string;note?:string;draft_reviewers?:string[]}) {
+export async function updateDocument(row: DocumentRow, changes: Pick<Partial<DocumentRow>,'subject'|'resolution'|'due'|'date'> & {review_days?:number;description?:string;note?:string;draft_reviewers?:string[]}) {
   const result = await request(docUrl(row),'PATCH',{revision:row.revision,...changes})
   const updated = result?.document ?? result
   const fresh = updated?.revision ? updated : await request(docUrl(row))

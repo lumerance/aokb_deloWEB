@@ -4,7 +4,7 @@ import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import { dateAt, allDocuments, formatDate, type DocumentRow } from '../documents'
 import { me, connected, canCreateProject, online, errorText, userName } from '../users'
 import { createDocument, updateDocument } from '../server'
-import { accepted, owner, participants, start, stepName, timestamp, syncWorkflow } from '../workflow'
+import { accepted, owner, participants, start, stepName, syncWorkflow } from '../workflow'
 import { saveFiles } from '../attachments'
 import { listGroups, type Group } from '../catalog'
 import { recordEvent } from '../audit'
@@ -28,8 +28,11 @@ const date = ref(props.row?.date ?? dateAt())
 const subject = ref(props.row?.subject ?? '')
 const description = ref(props.row?.details?.description ?? '')
 const note = ref(props.row?.details?.note ?? '')
-const plan = props.row?.deadline || (props.row?.due && props.row.due+'T17:00')
-const deadline = ref(plan && (!repeat || Date.parse(plan)>Date.now()) ? plan : dateAt(7)+'T17:00')
+const reviewDays = ref(props.row?.reviewDays ?? 3)
+const daysLabel = computed(() => {
+  const plural = new Intl.PluralRules('ru').select(reviewDays.value)
+  return plural === 'one' ? 'день' : plural === 'few' ? 'дня' : 'дней'
+})
 const busy = ref(false)
 const collapsed = ref(false)
 const confirming = ref(false)
@@ -62,7 +65,7 @@ const number = computed(() => {
   return type.number_format.replaceAll('{prefix}',type.prefix).replaceAll('{counter}',String(100+allDocuments.value.length)).replaceAll('{year}',date.value.slice(0,4))
 })
 const version = props.row?.versionNumber ?? (props.row?.previous?.length ?? 0)+1
-const values = () => JSON.stringify([subject.value,description.value,note.value,date.value,deadline.value,reviewers.value])
+const values = () => JSON.stringify([subject.value,description.value,note.value,date.value,reviewDays.value,reviewers.value])
 const initialValues = values()
 const dirty = computed(() => group.value !== initialGroup.value || initialValues !== values() || files.value.length !== initialFiles.length ||
   files.value.some((f,i) => f !== initialFiles[i]))
@@ -79,9 +82,10 @@ function validate(send:boolean) {
   if (!group.value) throw Error('Выберите тип документа')
   if (!subject.value.trim()) throw Error('Укажите название проекта')
   if (!date.value) throw Error('Укажите дату проекта')
+  if (!Number.isInteger(reviewDays.value) || reviewDays.value<1 || reviewDays.value>3650)
+    throw Error('Укажите срок ознакомления в целых днях от 1 до 3650')
   if (!send) return []
-  if (!deadline.value || deadline.value.slice(0,10) < date.value) throw Error('Укажите срок ознакомления не раньше даты проекта')
-  return participants(reviewers.value.map(user_id => ({user_id})),deadline.value)
+  return participants(reviewers.value.map(user_id => ({user_id})), reviewDays.value)
 }
 function check() {
   error.value = ''
@@ -98,10 +102,10 @@ async function submit(send:boolean) {
   error.value = ''
   retry.value = undefined
   try {
-    const people = validate(send)
+    validate(send)
     const changes = {
-      date:date.value,subject:subject.value.trim(),deadline:deadline.value,
-      due:deadline.value.slice(0,10) || date.value,details:{description:description.value.trim(),note:note.value.trim()},
+      date:date.value,subject:subject.value.trim(),reviewDays:reviewDays.value,
+      due:online && !connected.value ? dateAt(reviewDays.value) : '',details:{description:description.value.trim(),note:note.value.trim()},
       draftReviewers:repeat ? undefined : [...reviewers.value],
     }
     const existing = !!saved.value
@@ -120,7 +124,7 @@ async function submit(send:boolean) {
       if (!row.revision) await syncWorkflow(row)
       if ((connected.value && existing) || row.subject !== changes.subject || row.due !== changes.due) {
         progress.value = 'Сохранение реквизитов…'
-        const extra = connected.value ? {...changes.details,date:changes.date,deadline:changes.deadline,draft_reviewers:changes.draftReviewers} : {}
+        const extra = connected.value ? {...changes.details,date:changes.date,review_days:changes.reviewDays,draft_reviewers:changes.draftReviewers} : {}
         await updateDocument(row,{subject:changes.subject,due:changes.due,...extra})
       }
       Object.assign(row,changes)
@@ -130,8 +134,7 @@ async function submit(send:boolean) {
       if (!initialFiles.includes(file)) recordEvent('upload',file.size)
     }
     if (send) {
-      // The deadline or user state may change during long uploads.
-      validate(true)
+      const people = validate(true)
       progress.value = 'Отправка на согласование…'
       await start(row,people)
       row.draftReviewers = undefined
@@ -181,7 +184,8 @@ async function submit(send:boolean) {
             <label>Содержание<textarea class="control" v-model="description" rows="3" maxlength="10000"/></label>
             <label>Примечание<textarea class="control" v-model="note" rows="2" maxlength="10000"/></label>
             <label class="line due">Общий срок ознакомления
-              <input type="datetime-local" class="control" v-model="deadline" :min="date+'T00:00'" aria-label="Срок ознакомления" />
+              <input type="number" class="control" v-model.number="reviewDays" min="1" max="3650" step="1" aria-label="Срок ознакомления" />
+              <span>{{ daysLabel }} с момента отправки</span>
             </label>
             <ReviewerFields v-if="!repeat" v-model="reviewers"/>
             <template v-else>
@@ -189,8 +193,8 @@ async function submit(send:boolean) {
               <p v-for="id in reviewers" :key="id">{{ userName(id) }}</p>
               <p v-for="s in carried" :key="s.user_id">{{ stepName(s) }} · согласовано в версии {{ s.source_version_number }}</p>
             </template>
-            <p class="hint" v-if="online && !connected">До отправки список визирующих и точное время хранятся в этой вкладке. Содержание и примечание недоступны на сервере. Вложения загружаются при сохранении или отправке.</p>
-            <p class="hint" v-else>Демонстрационный режим. Проект и вложения доступны до перезагрузки страницы.</p>
+            <p class="hint" v-if="online && !connected">До отправки список визирующих и срок хранятся в этой вкладке. Содержание и примечание недоступны на сервере. Вложения загружаются при сохранении или отправке.</p>
+            <p class="hint" v-else-if="!online">Демонстрационный режим. Проект и вложения доступны до перезагрузки страницы.</p>
           </fieldset>
         </form>
       </div>
@@ -199,7 +203,7 @@ async function submit(send:boolean) {
     <Modal v-if="confirming" title="Проверка перед отправкой" @close="confirming=false">
       <div class="confirm">
         <b>{{ subject }} · версия {{ version }}</b>
-        <p>Срок ознакомления — {{ timestamp(deadline) }}</p>
+        <p>Срок ознакомления — {{ reviewDays }} {{ daysLabel }} с момента отправки на согласование</p>
         <h4>Получат задание ({{ reviewers.length }})</h4>
         <p v-for="id in reviewers" :key="id">{{ userName(id) }}</p>
         <h4 v-if="carried.length">Уже согласовали</h4>
@@ -247,7 +251,8 @@ label { display:block; margin-bottom:.65rem; color:var(--blue) }
 .line { display:flex; gap:.65rem; align-items:center; white-space:nowrap }
 .line input { flex:1; margin:0 }
 input[readonly] { background:var(--subtle); border-color:var(--line) }
-.due { border-top:1px solid var(--line); padding-top:.7rem }
+.due input { min-width:5rem; max-width:6rem }
+.due { flex-wrap:wrap; border-top:1px solid var(--line); padding-top:.7rem }
 .hint { color:#666; font-size:.92em; margin-top:.85rem; line-height:1.35 }
 textarea { resize:vertical }
 .confirm { width:min(41rem,90vw); padding:1.2rem; line-height:1.55; overflow-wrap:anywhere }

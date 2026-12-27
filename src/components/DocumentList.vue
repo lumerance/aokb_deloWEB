@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { confirmRead, refreshWorkspace } from '../server'
 import { acknowledge, unread, incomingStatus } from '../incoming'
-import { canCreateProject, errorText, me, online, userName } from '../users'
+import { errorText, me, online, userName } from '../users'
 import { computed, ref, watch } from 'vue'
 import {
   dateAt, documents, formatDate, includesText, inSection, inFilter, sections, statuses,
@@ -9,7 +9,7 @@ import {
 } from '../documents'
 
 const props = defineProps<{ path: string[] }>()
-defineEmits<{ register: []; open: [row: DocumentRow] }>()
+defineEmits<{ open: [row: DocumentRow] }>()
 const checked = ref<string[]>([])
 const sort = ref<keyof Pick<DocumentRow, 'date' | 'due' | 'id' | 'subject'>>('date')
 const desc = ref(true)
@@ -86,7 +86,6 @@ function printList() { window.print() }
 <template>
   <main class="list">
     <div class="actions">
-      <button v-if="incoming && canCreateProject" class="action active" @click="$emit('register')">Входящий документ</button>
       <button v-if="selectable" class="action" :disabled="marking || !pending.length" @click="markRead">Отметить ознакомление</button>
       <button class="action" @click="printList">Печать</button>
       <button class="action" @click="refreshList">Обновить</button>

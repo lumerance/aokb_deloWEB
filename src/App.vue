@@ -89,10 +89,10 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
     <Archive v-else-if="page === 'archive'" :key="me?.id" @open="openCard"/>
     <Types v-else-if="admin && page === 'types'" :key="me?.id"/>
     <Audit v-else-if="admin && (page === 'audit' || page === 'activity')" :key="page+me?.id" :activity="page==='activity'"/>
-    <DocumentList v-else-if="lists.includes(page)" :key="me?.id" @register="dialog='incoming'" :path="path" @open="openCard" />
+    <DocumentList v-else-if="lists.includes(page)" :key="me?.id" :path="path" @open="openCard" />
     <CalendarView v-else-if="page === 'calendar'" />
     <Reports v-else-if="page === 'reports'" :report="path[1]" />
-    <Dashboard v-else @register="dialog='incoming'" />
+    <Dashboard v-else />
   </template>
 
   <template v-if="me">

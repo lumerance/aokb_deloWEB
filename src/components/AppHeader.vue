@@ -7,7 +7,7 @@ import { Settings } from '@lucide/vue'
 import { ref } from 'vue'
 
 defineProps<{ page: string }>()
-defineEmits<{ open: [dialog: 'project' | 'settings' | 'exit']; document: [row:DocumentRow] }>()
+defineEmits<{ open: [dialog: 'incoming' | 'project' | 'settings' | 'exit']; document: [row:DocumentRow] }>()
 
 const links = [
   ['archive','Архив'], ['calendar', 'Календарь'], ['reports', 'Отчеты'],
@@ -31,6 +31,7 @@ function search() {
       <nav>
         <DropMenu label="Регистрация" hover>
           <button :disabled="!canCreateProject" @click="$emit('open', 'project')">Проект документа</button>
+          <button v-if="canCreateProject" @click="$emit('open', 'incoming')">Входящий документ</button>
           <a href="#/mine">Мои документы</a>
         </DropMenu>
         <a v-for="[key, label] in links" :key="key" :href="'#/' + key"

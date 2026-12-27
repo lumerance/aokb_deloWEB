@@ -15,6 +15,7 @@ test('канцелярия регистрирует входящий, два п�
   const close=()=>page.keyboard.press('Escape')
   const mail=card(page)
   await actor.selectOption('2')
+  await page.getByRole('button',{name:'Регистрация'}).click()
   await page.getByRole('button',{name:'Входящий документ'}).click()
   await expect(mail.getByLabel('Рег. №')).toHaveValue('В-1')
   await expect(mail.getByLabel('Рег. №')).not.toBeEditable()
@@ -93,6 +94,7 @@ test('канцелярия регистрирует входящий, два п�
 })
 test('дополнительные корреспонденты и поручения, защита от потери данных',async({page})=>{
   await page.goto('/')
+  await page.getByRole('button',{name:'Регистрация'}).click()
   await page.getByRole('button',{name:'Входящий документ'}).click()
   const mail=card(page)
   await mail.getByText('Добавить',{exact:true}).click()

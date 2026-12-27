@@ -24,7 +24,6 @@ class BackendTest(unittest.TestCase):
         self.second = self.user('second')
         self.pending = self.user('pending')
         self.date = datetime.now(timezone.utc).date().isoformat()
-        self.deadline = datetime.now(timezone.utc)+timedelta(days=1)
 
     def user(self, name, role='user'):
         with self.db:
@@ -44,18 +43,25 @@ class BackendTest(unittest.TestCase):
 
     def test_rounds(self):
         people = [self.first, self.second, self.pending]
-        reviewers = [dict(user_id=p['id'], due_at=self.deadline.isoformat()) for p in people]
-        create = dict(group='Заявки', subject='Заявка', date=self.date, due=self.deadline.date().isoformat(),
+        reviewers = [dict(user_id=p['id']) for p in people]
+        create = dict(group='Заявки', subject='Заявка', date=self.date, review_days=3,
                       section='projects', initiator_id=self.admin['id'], draft_reviewers=[p['id'] for p in people])
         self.denied(403, self.first, 'POST', 'documents', create)
         doc = self.call(self.clerk, 'POST', 'documents', create)
         self.assertEqual(doc['initiator_id'], self.clerk['id'])
+        self.assertFalse(doc['due'])
+        self.assertFalse(doc['deadline'])
+        for days in (0, -1, 1.5, True):
+            self.denied(422, self.clerk, 'POST', 'documents', dict(create, review_days=days))
         path = 'documents/'+doc['id']
         first = self.call(self.clerk, 'POST', path+'/attachments', query={'revision': 1}, files=[('a.txt', b'old')])
         old = path+'/attachments/'+first['attachment']['id']
         self.denied(404, self.first, 'GET', old)
         start = dict(revision=2, mode='parallel', reviewers=reviewers)
         doc = self.call(self.clerk, 'POST', path+'/workflow', start)
+        published = datetime.fromisoformat(doc['published_at'])
+        self.assertEqual(datetime.fromisoformat(doc['deadline'])-published, timedelta(days=3))
+        self.assertEqual({s['due_at'] for s in doc['workflow']['steps']}, {doc['deadline']})
         for url in (path, old, path+'/workflow', path+'/versions', path+'/history'):
             self.denied(404, self.admin, 'GET', url)
         self.assertEqual(self.call(self.admin, 'GET', 'documents')['total'], 0)
@@ -78,6 +84,8 @@ class BackendTest(unittest.TestCase):
         self.denied(422, self.clerk, 'POST', path+'/workflow', dict(start, revision=8))
         doc = self.call(self.clerk, 'POST', path+'/workflow', dict(start, revision=8, reviewers=reviewers[1:]))
         self.assertEqual(doc['workflow']['steps'][0]['source_version_number'], 1)
+        self.assertGreater(datetime.fromisoformat(doc['published_at']), published)
+        self.assertEqual(datetime.fromisoformat(doc['deadline'])-datetime.fromisoformat(doc['published_at']), timedelta(days=3))
         self.assertEqual(self.call(self.first, 'GET', old), b'old')
         for person, step in zip(people[1:], doc['workflow']['steps'][1:]):
             doc = self.call(person, 'POST', path+'/workflow/'+step['id']+'/decision',

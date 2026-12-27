@@ -139,7 +139,7 @@ async function newVersion() {
         <template v-else>
           <template v-if="tab === 'Основные' || tab === 'Краткие сведения'">
             <span class="status" :class="{approved:approved(displayed.flow)}">{{ displayed.status === 'Новые' || !displayed.status ? (displayed.flow ? 'На согласовании' : 'Зарегистрирован') : displayed.status }}</span>
-            <p>Рег. №: <b>{{ row.id }}</b>　 От: {{ formatDate(displayed.date) }}　　 План: {{ formatDate(displayed.due) }}</p>
+            <p>Рег. №: <b>{{ row.id }}</b>　 От: {{ formatDate(displayed.date) }}　　 План: {{ displayed.due ? formatDate(displayed.due) : 'После отправки' }}</p>
             <p>
               <template v-if="snapshot">Версия {{ number }} <button class="action" @click="snapshot=undefined; version=history.length">К текущей версии</button></template>
               <label v-else>Версия: <select v-model="version" :disabled="locked"><option v-for="n in history.length+1" :key="n" :value="n-1">{{ n===history.length+1 ? row.versionNumber ?? n : history[n-1]?.versionNumber ?? n }}</option></select></label>
@@ -158,7 +158,7 @@ async function newVersion() {
             <article v-if="displayed.resolution">
               <h3>РУКОВОДСТВО<br />ГЕНЕРАЛЬНЫЙ ДИРЕКТОР</h3>
               <p>{{ userName(row.assignee_id) }} (Отв.)</p><p>{{ displayed.resolution }}</p>
-              <p>Срок: <b>{{ formatDate(displayed.due) }}</b></p>
+              <p>Срок: <b>{{ displayed.due ? formatDate(displayed.due) : 'После отправки' }}</b></p>
               <p class="plan"><b>{{ displayed.author || me?.full_name }}</b></p>
             </article>
             <p v-else>Нет поручений</p>

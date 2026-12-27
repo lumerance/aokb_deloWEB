@@ -130,7 +130,6 @@ const format = (time:number) => new Date(time).toLocaleString('ru-RU',{dateStyle
         {{ r.row.id }} · {{ r.row.subject }}
         <small :class="{late:r.late,soon:r.urgent}">{{ r.status }} {{ format(r.time) }}</small>
       </button>
-      <button v-if="online" :disabled="loading" @click="load">Обновить уведомления</button>
     </DropMenu>
     <div v-if="notice" role="status" class="notice panel">
       <button @click="$emit('open',notice.row); notice=undefined">{{ notice.row.id }} · {{ notice.status }}<br>{{ format(notice.time) }}</button>

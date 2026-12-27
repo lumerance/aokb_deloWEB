@@ -1,7 +1,7 @@
 """Approval rounds. The server owns every identity, timestamp and carried decision."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from storage import allowed, array, check, day, dump, field, now, uid
+from storage import allowed, array, check, dump, field, now, uid
 
 
 def people(db, ids, limit=500):
@@ -18,12 +18,11 @@ def people(db, ids, limit=500):
 
 def edit_project(db, doc, body):
     doc['subject'] = field(body, 'subject', 2000, True)
-    doc['due'] = day_value = day(body, "due", True)
+    days = body.get('review_days', 3)
+    check(type(days) is int and 1 <= days <= 3650, 'Укажите срок от 1 до 3650 дней')
+    doc.update(review_days=days, due='', deadline='')
     doc['description'] = field(body, 'description', 20000)
     doc['note'] = field(body, 'note', 20000)
-    doc['deadline'] = field(body, 'deadline', 30)
-    if doc['deadline']:
-        check(datetime.fromisoformat(doc['deadline']).date().isoformat() == day_value)
     if not doc['workflow']:
         doc['draft_reviewers'] = list(people(db, body.get('draft_reviewers', []), 30))
 
@@ -33,11 +32,10 @@ def submit(db, doc, body):
     reviewers = array(body.get('reviewers'), 30)
     check(reviewers, 'Добавьте визирующих')
     persons = people(db, [field(r, 'user_id') for r in reviewers], 30)
-    deadline = field(reviewers[0], 'due_at', 50, True)
-    instant = datetime.fromisoformat(deadline)
-    check(instant.tzinfo and instant > datetime.now(timezone.utc) and
-          all(r.get('due_at') == deadline for r in reviewers), 'Укажите общий будущий срок')
-    check(doc['due'] >= doc['date'], 'Срок раньше даты проекта')
+    published = datetime.now(timezone.utc)
+    instant = published + timedelta(days=doc.get('review_days', 3))
+    deadline = instant.isoformat()
+    doc.update(deadline=deadline, due=instant.date().isoformat(), published_at=published.isoformat())
     draft = doc['workflow']
     if draft:
         required = {step['user_id'] for step in draft['steps'] if not step.get('source_version_number')}
@@ -89,4 +87,5 @@ def revise(db, doc):
             step.update({key: old[key] for key in ('decision', 'comment', 'decided_at')})
             step['source_version_number'] = old.get('source_version_number', number)
         steps.append(step)
-    doc.update(status='Черновик', current_version_number=number+1, workflow=dict(status='draft', steps=steps))
+    doc.pop('published_at', None)
+    doc.update(deadline='', due='', status='Черновик', current_version_number=number+1, workflow=dict(status='draft', steps=steps))

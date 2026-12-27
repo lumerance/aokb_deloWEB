@@ -59,6 +59,7 @@ export interface DocumentRow {
   sender: string
   date: string
   due: string
+  reviewDays?: number
   deadline?: string
   section: Section
   unread: boolean

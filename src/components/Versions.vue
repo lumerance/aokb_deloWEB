@@ -2,7 +2,7 @@
 import {computed,ref,onMounted} from 'vue'
 import {canView,type DocumentRow} from '../documents'
 import {asList,me,request,errorText,online,userName} from '../users'
-import {decisions,docUrl,parseWorkflow,stepName,timestamp} from '../workflow'
+import {decisions,docUrl,dueDate,parseWorkflow,stepName,timestamp} from '../workflow'
 import {readFiles} from '../attachments'
 import Modal from './Modal.vue'
 
@@ -56,7 +56,7 @@ async function open(data:any,number:number) {
     const steps=s.reviewers ?? s.workflow?.steps ?? s.steps
     const flow=Array.isArray(steps) ? parseWorkflow({steps,status:'closed'}) : undefined
     const snapshot:DocumentRow={...props.row,files:[],previous:undefined,flow,versionNumber:number,
-      group:s.group ?? props.row.group,status:s.status || 'Закрытая версия',date:s.date,due:s.due,
+      group:s.group ?? props.row.group,status:s.status || 'Закрытая версия',date:s.date,due:dueDate(s),
       resolution:s.resolution ?? '',author:s.author,subject:s.subject ?? s.title,deadline:s.deadline ?? s.due_at,details:{description:s.description ?? '',note:s.note ?? ''}}
     if (!canView(snapshot)) throw Error('Недостаточно данных для проверки доступа к версии.')
     await readFiles(snapshot,{attachments})

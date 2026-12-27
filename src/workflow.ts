@@ -95,7 +95,7 @@ export async function syncWorkflow(row: DocumentRow, submitted = false) {
   if (number && row.versionNumber !== number) row.files=[]
   row.versionNumber = doc.current_version_number ?? doc.version_number ?? row.versionNumber
   row.subject = doc.subject ?? doc.title ?? row.subject
-  row.due = doc.due ?? row.due
+  row.due = dueDate(doc) ?? row.due
   if (doc.description != null || doc.note != null) row.details={description:doc.description ?? '',note:doc.note ?? ''}
   row.status = doc.status ?? row.status
   row.assignee_id = doc.initiator_id ?? doc.assignee_id ?? row.assignee_id
@@ -103,6 +103,7 @@ export async function syncWorkflow(row: DocumentRow, submitted = false) {
   if (connected.value) {
     row.date = doc.date
     row.deadline = doc.deadline
+    row.reviewDays = doc.review_days
     row.draftReviewers = doc.draft_reviewers
     row.unread = doc.unread
   }
@@ -119,12 +120,16 @@ export async function markViewed(row: DocumentRow) {
   row.unread = false
 }
 
-export function participants(list: {user_id:string}[], deadline: string) {
+export function dueDate(doc: {deadline?:string; due:string}) {
+  return doc.deadline && /(?:Z|[+-]\d{2}:\d{2})$/.test(doc.deadline)
+    ? new Date(doc.deadline).toLocaleDateString('sv-SE') : doc.due
+}
+
+export function participants(list: {user_id:string}[], days: number) {
   if (!list.length) throw Error('Добавьте хотя бы одного визирующего')
   if (list.length > 30) throw Error('Допустимо до 30 визирующих')
   if (new Set(list.map(p => p.user_id)).size !== list.length) throw Error('Визирующие не должны повторяться')
-  if (!(Date.parse(deadline) > Date.now())) throw Error('Укажите будущий срок ознакомления')
-  const due_at = new Date(deadline).toISOString()
+  const due_at = new Date(Date.now()+days*86400000).toISOString()
   return list.map(({user_id}) => {
     if (!activeUsers.value.some(u => u.id === user_id)) throw Error('Выберите активных сотрудников')
     return {user_id,due_at}
@@ -140,9 +145,11 @@ export async function start(row: DocumentRow, reviewers: Participant[]) {
       throw Error('Состав повторного согласования изменился')
   }
   if (online) {
-    await request(docUrl(row) + '/workflow','POST',{revision:row.revision,mode:'parallel',reviewers})
+    await request(docUrl(row) + '/workflow','POST',{revision:row.revision,mode:'parallel',reviewers:connected.value ? reviewers.map(({user_id})=>({user_id})) : reviewers})
     await syncWorkflow(row,true)
   } else {
+    row.deadline = reviewers[0].due_at
+    row.due = dueDate(row)
     const steps = reviewers.map(p => {
       const user = activeUsers.value.find(u => u.id === p.user_id)!
       return {...p,id:p.user_id,full_name:user.full_name,position:user.position}
@@ -196,5 +203,7 @@ export async function createVersion(row: DocumentRow) {
   row.flow = {draft:true,steps:flow!.steps.map(s => accepted(s)
     ? {...s,source_version_number:s.source_version_number ?? number,viewed:false,first_viewed_at:undefined,due_at:''}
     : {id:s.user_id,user_id:s.user_id,due_at:''})}
+  row.deadline = undefined
+  row.due = ''
   row.status = 'Черновик'
 }
