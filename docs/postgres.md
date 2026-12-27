@@ -5,8 +5,8 @@
 Старый сервер остановите, закройте формы регистрации. Из корня прежней установки создайте проверенный снимок командой `python3 backend/backup.py ~/delo-before-pg.sqlite3`. При нестандартном пути добавьте `--data-dir`. Для прежней установки в Docker используйте до переключения
 
 ```bash
-docker compose -f compose.server.yaml stop server
-docker compose -f compose.server.yaml run --rm --no-deps server python3 backend/backup.py /app/data/before-pg.sqlite3
+docker compose -f compose.local.yaml stop server
+docker compose -f compose.local.yaml run --rm --no-deps server python3 backend/backup.py /app/data/before-pg.sqlite3
 ```
 
 Сохраните отдельную защищённую копию снимка вне сервера. Не удаляйте каталог data и том delo-data. Выберите один из вариантов запуска.
@@ -32,23 +32,22 @@ python3 backend/migrate_postgres.py ~/delo-before-pg.sqlite3
 python3 backend/server.py
 ```
 
-Для установки с нуля пропустите обе команды импорта. Для Office используйте `bash scripts/start-office.sh` вместо последней команды. Из исходников сначала соберите frontend через `npm ci` и `npm run build:server`. В готовом ZIP frontend уже собран. При DELO_DB=postgres сбой подключения останавливает запуск. Без этой переменной используется SQLite.
+Для установки с нуля пропустите обе команды импорта. Для Office используйте `bash scripts/start-office.sh` вместо последней команды. Из исходников сначала соберите frontend через `npm ci` и `npm run build:server`. В готовом ZIP frontend уже собран. При DELO_DB=postgres сбой подключения останавливает запуск. Без этой переменной также используется PostgreSQL. SQLite включается только через DELO_DB=sqlite.
 
 ## Docker Compose 2.24.4 и новее из репозитория
 
-Выполняйте команды из одной папки проекта в Bash. При первой установке создайте два отдельных секрета. Не заменяйте их при обновлениях. Каталог доступен только владельцу, файлы должны читаться разными UID внутри контейнеров.
+Для чистой установки из репозитория выполните `docker compose up -d --build`. Дождитесь готовности server и получите первый пароль admin через `docker compose exec server cat /app-private/initial-admin`. Смените его в профиле. Удалите старый файл через `docker compose exec server unlink /app-private/initial-admin`. Обновления не сбрасывают пароль. Храните тома pg-data, db-private и app-private вместе. Сервис credentials создаёт случайные пароли базы при первом запуске. Не используйте down -v.
+
+Для переноса SQLite из корня проекта в Bash сначала запустите только базу с генерацией секретов
 
 ```bash
-mkdir -m 700 $HOME/.delo-secrets && (
-  set -e
-  openssl rand -hex 32 > $HOME/.delo-secrets/admin
-  openssl rand -hex 32 > $HOME/.delo-secrets/app
-  chmod 444 $HOME/.delo-secrets/admin $HOME/.delo-secrets/app
-)
-delo_pg() { docker compose -f compose.server.yaml -f compose.postgres.yaml "$@"; }
+delo_pg() { docker compose "$@"; }
 delo_pg build
 delo_pg up -d --wait db
+mkdir -p -m 700 "$HOME/.delo-secrets"
 ```
+
+Если PostgreSQL уже был настроен через файлы ~/.delo-secrets/admin и ~/.delo-secrets/app, сохраните прежние секреты и запускайте существующую базу командой `docker compose -f compose.server.yaml -f compose.postgres.yaml up -d --build`. Повторная миграция ей не нужна.
 
 Для импорта из локального снимка скопируйте его с правами чтения UID 10001 в защищённый каталог. Пример для обычного Docker с root на Linux
 
@@ -69,15 +68,15 @@ delo_pg run --rm --no-deps -v "${COMPOSE_PROJECT_NAME:-$(basename "$PWD" | tr '[
 
 Убедитесь, что имя тома совпадает с выводом docker volume ls. После успешной проверки повторите команду без --dry-run.
 
-Только при чистой установке без переноса сначала выполните `delo_pg run --rm --service-ports server`, задайте пароль admin и остановите процесс через Ctrl+C. После импорта используйте прежний логин и пароль.
+После успешного импорта используйте прежний логин и пароль.
 
 ```bash
-delo_pg up -d --wait
-delo_pg ps
+delo_pg up -d
+delo_pg ps -a
 curl -fsS http://127.0.0.1:8080/health/ready
 ```
 
-Всегда используйте оба файла Compose. Порт базы наружу не публикуется. Для проверки входите под регистратором и получателем, сверьте журнал, старые версии, файлы, права и очередной номер до разрешения записи сотрудникам.
+Для проверки входите под регистратором и получателем, сверьте журнал, старые версии, файлы, права и очередной номер до разрешения записи сотрудникам.
 
 ## Что переносится и как откатить
 

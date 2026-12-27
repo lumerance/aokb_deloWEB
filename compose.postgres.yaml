@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: delo
+      DELO_INIT_PASSWORD_FILE: /run/secrets/db_app
       POSTGRES_PASSWORD_FILE: /run/secrets/db_admin
       POSTGRES_INITDB_ARGS: --encoding=UTF8
     secrets: [db_admin, db_app]
@@ -31,6 +32,7 @@ services:
     secrets: [db_app]
     volumes: !override
       - ipc:/ipc:ro
+      - app-private:/app-private
 volumes:
   pg-data:
 secrets:

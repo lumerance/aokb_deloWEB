@@ -1,8 +1,8 @@
 # ДелоАОКБ
 
-**PostgreSQL 16 уже поддерживается.** [Переход с SQLite, проверка и откат](docs/postgres.md). Для существующих установок SQLite остаётся режимом по умолчанию.
+**PostgreSQL 16 используется по умолчанию.** [Переход с SQLite, проверка и откат](docs/postgres.md). Для локального запуска с SQLite явно укажите `DELO_DB=sqlite`.
 
-Многопользовательский прототип с клиентом Vue 3, TypeScript и Vite, сервером Python 3.12 и базой SQLite. Интерфейс рассчитан на настольный браузер. На главной странице четыре блока расположены в один ряд по центру. Светло-серая палитра и скругления заданы в `src/style.css`, фон главной страницы — в `src/components/Dashboard.vue`. При ширине окна меньше 855 пикселей появляется горизонтальная прокрутка.
+Многопользовательский прототип с клиентом Vue 3, TypeScript и Vite, сервером Python 3.12 и базой PostgreSQL. Интерфейс рассчитан на настольный браузер. На главной странице четыре блока расположены в один ряд по центру. Светло-серая палитра и скругления заданы в `src/style.css`, фон главной страницы — в `src/components/Dashboard.vue`. При ширине окна меньше 855 пикселей появляется горизонтальная прокрутка.
 
 В [логотипе ДелоАОКБ](public/delo-aokb.svg) использована эмблема ГАУЗ АО «Амурская областная клиническая больница» из проекта AOKB_site (static/logo.png). Надпись и эмблема переведены в векторные контуры. Для вкладки браузера используется [отдельный знак](public/delo.svg).
 
@@ -12,32 +12,19 @@
 
 ## Запуск сайта и API вместе
 
-В готовом архиве достаточно выполнить `python3 backend/server.py` из каталога DeloAOKB. [Инструкция по первому входу, проверке в двух окнах и резервному копированию](docs/server.md).
-
-Для сборки из исходников нужны Node.js 24, npm и Python 3.12. Выполните в корне репозитория
+На **новом сервере** с Docker Compose 2.24.4+ выполните в корне репозитория
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -r backend/requirements.txt
-npm ci
-npm run build:server
-python3 backend/server.py
+docker compose up -d --build
+docker compose ps -a
+docker compose exec server cat /app-private/initial-admin
 ```
 
-Откройте http://localhost:8080 и войдите как admin с заданным при первом запуске паролем. Сервер использует WebSocket для обновления списков и уведомлений. Библиотека websockets включена в готовый архив. Сборка `dist-server` обращается к `/api/v1` на том же сервере. Пользователи, роли, файлы и карточки хранятся в `data/delo.sqlite3`. Для упаковки готовой сборки выполните `python3 scripts/package-server.py`. Для автоматического первого запуска можно передать пароль через переменную окружения `DELO_ADMIN_PASSWORD`. Не записывайте пароль в репозиторий. Применяйте только тестовые данные.
+Дождитесь состояния healthy у server. Сервис credentials должен завершиться с кодом 0. Откройте http://localhost:8080, войдите как admin с выведенным паролем и сразу смените его. Удалите устаревший файл командой `docker compose exec server unlink /app-private/initial-admin`. Повторный запуск сохраняет базу и действующие пароли. Порт приложения привязан к 127.0.0.1, порт PostgreSQL наружу не публикуется. Не используйте down -v. Тома pg-data, db-private и app-private нужно сохранять вместе. Защищайте их как конфиденциальные данные.
 
-Для Docker с доступом к реестру можно собрать отдельную цель. При первом запуске в интерактивном терминале задайте пароль и проверьте сайт. Остановите его сочетанием Ctrl+C, затем запустите в фоне.
+**При обновлении с SQLite сначала выполните [перенос](docs/postgres.md)**. Для прежней PostgreSQL с файлами паролей в ~/.delo-secrets продолжайте использовать оба файла Compose, как описано в инструкции. Для прежнего режима SQLite используйте `docker compose -f compose.local.yaml up -d --build`.
 
-```bash
-docker compose -f compose.server.yaml build
-docker compose -f compose.server.yaml run --rm --service-ports server
-docker compose -f compose.server.yaml up -d
-```
-
-В контейнере данные хранятся в томе `delo-data`. Порт по умолчанию привязан к 127.0.0.1. При занятом порте задайте `FRONTEND_PORT`. Файл `compose.yaml` продолжает запускать только клиент Nginx.
-
-В серверной конфигурации есть изолированный конвертер LibreOffice. Для проверки выполните `docker compose -f compose.server.yaml ps` и `curl -fsS http://127.0.0.1:8080/health/ready`. Откройте сохранённый DOCX из другой учётной записи получателя и проверьте отображение PDF. Для доступа по сети требуется защищённый обратный прокси с WebSocket. Перед обновлением сделайте копию базы. Существующий каталог data вне Docker автоматически в том не переносится. [Инструкция](docs/server.md) и [оценка PostgreSQL](docs/storage-assessment.md).
+Без Docker настройте PostgreSQL по инструкции выше, установите зависимости Python из backend/requirements.txt, выполните `npm ci`, `npm run build:server`, затем `npm run serve`. Для запуска с LibreOffice используйте `bash scripts/start-office.sh`. Вариант с SQLite запускается через `DELO_DB=sqlite npm run serve`.
 
 ### Проверка
 
@@ -64,10 +51,10 @@ npm run test:server
 
 ```sh
 docker compose -f nginx-test/compose.yaml down
-docker compose up -d --build
+docker compose -f compose.frontend.yaml up -d --build
 ```
 
-Откройте http://localhost:8080. Docker собирает Vue с Node.js 24 и запускает Nginx со статическими файлами. После обновления кода повторите вторую команду. Для просмотра журнала выполните `docker compose logs -f frontend`, для остановки — `docker compose down`.
+Откройте http://localhost:8080. Docker собирает Vue с Node.js 24 и запускает Nginx со статическими файлами. После обновления кода повторите вторую команду. Для просмотра журнала выполните `docker compose -f compose.frontend.yaml logs -f frontend`, для остановки — `docker compose -f compose.frontend.yaml down`.
 
 По умолчанию используется деморежим. В файле `.env` рядом с `compose.yaml` можно задать `FRONTEND_PORT=8081` и при наличии сервера указать `VITE_API_BASE_URL` с полным адресом API, доступным браузерам пользователей. После изменения адреса пересоберите образ. Сервер API должен разрешать запросы с адреса фронтенда (CORS). Файл `.env.local` используется при локальном запуске Vite и исключён из сборки Docker.
 

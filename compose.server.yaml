@@ -1,4 +1,35 @@
 services:
+  credentials:
+    build:
+      context: .
+      target: server
+    user: "0:0"
+    command: ["python3", "-B", "backend/bootstrap_secrets.py"]
+    network_mode: none
+    read_only: true
+    volumes:
+      - db-private:/db-private
+      - app-private:/app-private
+  db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    depends_on:
+      credentials:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: delo
+      POSTGRES_PASSWORD_FILE: /db-private/db_admin
+      DELO_INIT_PASSWORD_FILE: /db-private/db_app
+      POSTGRES_INITDB_ARGS: --encoding=UTF8
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - db-private:/db-private:ro
+      - ./scripts/init-postgres.sh:/docker-entrypoint-initdb.d/10-delo.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d delo"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
   converter:
     build:
       context: .
@@ -20,13 +51,23 @@ services:
     build:
       context: .
       target: server
-    depends_on: [converter]
+    depends_on:
+      db:
+        condition: service_healthy
+      converter:
+        condition: service_started
     environment:
+      DELO_DB: postgres
+      PGHOST: db
+      PGUSER: delo_app
+      PGDATABASE: delo
+      DELO_PG_PASSWORD_FILE: /app-private/db_app
+      DELO_INITIAL_PASSWORD_FILE: /app-private/initial-admin
       DELO_PREVIEW_SOCKET: /ipc/preview.sock
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
     volumes:
-      - delo-data:/app/data
+      - app-private:/app-private
       - ipc:/ipc:ro
     read_only: true
     cap_drop: [ALL]
@@ -37,5 +78,7 @@ services:
       timeout: 5s
     restart: unless-stopped
 volumes:
-  delo-data:
+  pg-data:
+  app-private:
+  db-private:
   ipc:
