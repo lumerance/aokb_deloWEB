@@ -5,14 +5,14 @@ import { demoFiles } from './files'
 import { computed, ref } from 'vue'
 
 export const sections = {
-  incoming: 'Документы',
-  inbox: 'Документы на исполнении',
+  incoming: 'Входящие',
+  inbox: 'Мои поручения',
   review: 'На визирование',
-  projects: 'Мои проекты документов',
+  projects: 'Мои проекты',
 }
 export type Section = keyof typeof sections
 export const statuses: Record<Section, string[]> = {
-  incoming: ['Входящие', 'На ознакомление', 'Ознакомлен', 'Отправленные', 'Без отправки'],
+  incoming: ['Все', 'На ознакомление', 'Ознакомлен', 'Отправленные', 'Без отправки'],
   inbox: ['Все', 'Новые', 'Срок истекает', 'Просрочено'],
   review: ['Все', 'Новые', 'Просрочено', 'Мои решения'],
   projects: ['Все', 'Новые', 'Черновик', 'Требует доработки', 'Согласован'],

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ArrowLeft, ArrowRight, BellRing, CalendarDays, ChartNoAxesCombined, ClipboardList, Printer } from '@lucide/vue'
-import { counts, documents, kinds, now, statuses, type Section } from '../documents'
+import { counts, documents, kinds, now, sections, statuses, type Section } from '../documents'
 
 const props = defineProps<{ report?: string }>()
 const today = computed(() => new Date(now.value).toLocaleDateString('ru-RU', {day:'numeric', month:'long', year:'numeric'}))
@@ -50,7 +50,7 @@ function print() { window.print() }
       </a>
     </nav>
     <section v-else-if="current.rows">
-      <h2>{{ report==='1' ? 'Что требует внимания' : 'Документы на исполнении' }}</h2>
+      <h2>{{ report==='1' ? 'Что требует внимания' : sections.inbox }}</h2>
       <p v-if="report==='2'">Сроки рассчитаны по плановой дате документа. Один документ может попадать в несколько строк.</p>
       <p v-else-if="!current.total">Сейчас нет ожидающих действий.</p>
       <a v-for="row in current.rows" :key="row.href" :href="row.href" class="stat">
