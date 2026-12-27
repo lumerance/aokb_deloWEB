@@ -36,7 +36,7 @@ export const userName = (id: string) => activeUsers.value.find(u => u.id === id)
   ?? accounts.value.find(u => u.id === id)?.full_name ?? 'Недоступный пользователь'
 export const errorText = (e: unknown) => e instanceof Error ? e.message : 'Не удалось сохранить данные'
 const sessionKey = 'delo-aokb.session:' + base
-const tab = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+const tab = 'v2-' + Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
 let token = ''
 let session = 0
 
@@ -76,13 +76,14 @@ export async function pages(path: string, key: string, params: Record<string,str
   const seen = new Set<string>()
   while (true) {
     const query = new URLSearchParams({...params,limit:'200',offset:String(result.length)})
-    const batch = asList(await request(path + '?' + query), key)
+    const data = await request(path + '?' + query)
+    const batch = asList(data, key)
     for (const item of batch) {
       if (!item.id || seen.has(item.id)) throw Error('Некорректный идентификатор в списке ' + key)
       seen.add(item.id)
       result.push(item)
     }
-    if (batch.length < 200) return result
+    if (!batch.length || (Number.isInteger(data.total) ? result.length >= data.total : batch.length < 200)) return result
   }
 }
 
@@ -116,7 +117,9 @@ async function fetchAccount() {
   return user as Account
 }
 export async function logout() {
-  try { await request('/auth/logout', 'POST') } finally { clearSession() }
+  const headers = {Authorization:'Bearer '+token}
+  clearSession()
+  await fetch(base+'/auth/logout', {method:'POST', headers, keepalive:true, cache:'no-store'})
 }
 export async function refreshUsers() {
   if (!online) return
@@ -158,7 +161,9 @@ export async function fetchAttachment(path:string) {
   if (started !== session) throw Error('Сеанс завершён')
   if (response.status === 401) clearSession()
   if (!response.ok) throw Error('Ошибка скачивания файла ('+response.status+')')
-  return response.blob()
+  const file = await response.blob()
+  if (started !== session) throw Error('Сеанс завершён')
+  return file
 }
 
 export function uploadAttachment(path:string,file:File,progress:(percent:number)=>void):Promise<any> {
@@ -169,6 +174,7 @@ export function uploadAttachment(path:string,file:File,progress:(percent:number)
     const xhr = new XMLHttpRequest()
     xhr.open('POST',base + path)
     xhr.setRequestHeader('Authorization','Bearer '+token)
+    if (me.value?.delo_backend) xhr.setRequestHeader('X-Delo-Tab',tab)
     xhr.responseType = 'json'
     xhr.timeout = 300000
     xhr.upload.onprogress = e => {
@@ -187,7 +193,7 @@ export function uploadAttachment(path:string,file:File,progress:(percent:number)
 }
 
 // Authenticate in the first frame so bearer tokens never appear in request URLs.
-export function subscribeToChanges(refresh: () => void) {
+export function subscribeToChanges(refresh: (id?:string) => void) {
   const account = me.value
   const url = new URL(base + '/events', location.href)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -221,6 +227,7 @@ export function subscribeToChanges(refresh: () => void) {
         delay = 500
         ready = true
       }
+      if (typeof event.data === 'string' && /^doc:[0-9a-f]{32}$/.test(event.data)) refresh(event.data.slice(4))
       // Also reconcile changes made before the handshake or during a disconnect.
       if (event.data === 'changed' || event.data === 'ready') refresh()
     }

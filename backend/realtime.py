@@ -16,25 +16,43 @@ class Subscribers:
     def __init__(self):
         self.lock = Lock()
         self.listeners = {}
+        self.pending = {}
 
-    def publish(self, result, token, tab, directory=False):
-        # Called only after commit. No document data crosses the socket.
+    def _notify(self, wake, event):
+        # One wake-up per pending batch. Coalesce distinct changes into a full sync.
+        if wake in self.pending:
+            if self.pending[wake] != event:
+                self.pending[wake] = b'changed'
+            return
+        try:
+            wake.send(b'1')
+            self.pending[wake] = event
+        except OSError:
+            pass  # The connection is closing.
+
+    def recheck(self, user_id=None, token=None):
+        with self.lock:
+            for wake, (user, session) in self.listeners.items():
+                if user == user_id or (token and session[0] == digest(token)):
+                    self._notify(wake, b'changed')
+
+    def publish(self, result, token, tab, directory=False, version_change=False):
+        # Only a single, scoped change may carry an opaque ID. Never send a batch of IDs.
+        docs = result.get('documents', [result])
         users = set()
-        for doc in result.get('documents', [result]):
+        for doc in docs:
             if 'initiator_id' not in doc:
                 continue
             users.add(doc['initiator_id'])
             users.update(d['userId'] for d in doc.get('incoming', {}).get('deliveries', []))
-            users.update(s['user_id'] for s in (doc.get('workflow') or {}).get('steps', []))
+            if version_change or doc.get('status') != 'Черновик':
+                users.update(s['user_id'] for s in (doc.get('workflow') or {}).get('steps', []))
         source = (digest(token), tab)
         with self.lock:
             for wake, (user, session) in self.listeners.items():
                 if (directory or user in users) and session != source:
-                    try:
-                        wake.send(b'1')
-                    except OSError:
-                        # Nonblocking. A full buffer already has a pending refresh.
-                        pass
+                    targeted = not directory and len(docs) == 1 and session[1].startswith('v2-')
+                    self._notify(wake, b'doc:' + docs[0]['id'].encode() if targeted else b'changed')
 
     def serve(self, handler):
         handler.close_connection = True
@@ -90,13 +108,15 @@ class Subscribers:
                                 protocol.send_close(1008)
                                 break
                     if protocol.state == OPEN and (signal in ready or monotonic() >= deadline):
-                        if not token or not pong:
+                        if not token or (not pong and monotonic() >= deadline):
                             return
                         with closing(connect(handler.server.database)) as db:
                             authenticated(db, token)
                         if signal in ready:
-                            signal.recv(65536)
-                            protocol.send_text(b'changed')
+                            with self.lock:
+                                signal.recv(1)
+                                event = self.pending.pop(wake)
+                            protocol.send_text(event)
                         if monotonic() >= deadline:
                             protocol.send_ping(b'')
                             pong = False
@@ -108,3 +128,4 @@ class Subscribers:
             finally:
                 with self.lock:
                     self.listeners.pop(wake, None)
+                    self.pending.pop(wake, None)

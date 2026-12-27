@@ -115,8 +115,12 @@ async function submit(send:boolean) {
       progress.value = 'Создание проекта…'
       const result = online ? await createDocument(row,initiator) : row
       if (me.value !== initiator) return
-      allDocuments.value.unshift(result)
-      saved.value = allDocuments.value[0]
+      const known = result.remoteId && allDocuments.value.find(row=>row.remoteId===result.remoteId)
+      if (known) saved.value = known
+      else {
+        allDocuments.value.unshift(result)
+        saved.value = allDocuments.value[0]
+      }
       recordEvent('create')
     }
     const row = saved.value

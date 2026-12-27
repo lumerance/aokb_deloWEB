@@ -37,7 +37,9 @@ export function download(file: File) {
 type Block = { text: string; center: boolean; bold: boolean } | { rows: string[][] } | { picture: string }
 
 function xmlDoc(bytes: Uint8Array) {
-  const doc = new DOMParser().parseFromString(strFromU8(bytes), 'application/xml')
+  const text = strFromU8(bytes)
+  if (/<!DOCTYPE/i.test(text)) throw Error('Недопустимый формат XML')
+  const doc = new DOMParser().parseFromString(text, 'application/xml')
   if (doc.querySelector('parsererror')) throw Error()
   return doc
 }

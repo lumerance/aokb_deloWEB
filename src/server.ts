@@ -1,5 +1,5 @@
 import { allDocuments, kindOf, type DocumentRow } from './documents'
-import { canCreateProject, me, pages, refreshUsers, request, type Account } from './users'
+import { accessLost, canCreateProject, me, pages, refreshUsers, request, type Account } from './users'
 import { docUrl, dueDate, parseWorkflow } from './workflow'
 
 export function fromServer(data: any, current: Account): DocumentRow {
@@ -44,21 +44,45 @@ export async function updateDocument(row: DocumentRow, changes: Pick<Partial<Doc
 
 // Discard older polls when a receipt has been confirmed while the request was in flight.
 let refreshNumber = 0
-export async function refreshWorkspace() {
+export async function refreshWorkspace(id?:string) {
   const number = ++refreshNumber
   const account = me.value
   if (!account?.delo_backend) return
-  const [rows] = await Promise.all([pages('/documents','documents'),refreshUsers()])
+  let rows: any[]
+  if (id) {
+    try {
+      rows = [await request('/documents/'+encodeURIComponent(id))]
+    } catch (error) {
+      if (!accessLost(error)) throw error
+      if (account === me.value && number === refreshNumber) {
+        allDocuments.value = allDocuments.value.filter(row=>row.remoteId !== id)
+      }
+      return
+    }
+  } else {
+    const [documents] = await Promise.all([pages('/documents','documents'),refreshUsers()])
+    rows = documents
+  }
   if (account !== me.value) return
   if (number !== refreshNumber) return false
-  const current = new Map(allDocuments.value.map(r=>[r.remoteId,r]))
-  allDocuments.value = rows.map(item => {
-    const fresh = fromServer(item,account)
-    const row = current.get(fresh.remoteId)
-    if (!row || row.revision !== fresh.revision || row.versionNumber !== fresh.versionNumber) return fresh
+  function reconcile(row: DocumentRow | undefined, fresh: DocumentRow) {
+    if (!row) return fresh
+    if ((row.revision ?? 0) > (fresh.revision ?? 0)) return row
+    if (row.versionNumber !== fresh.versionNumber) return fresh
+    // Keep an open read-only card live, but never silently advance an editor's revision.
+    if (row.revision !== fresh.revision && (row.incoming ? !row.incoming.deliveries.length : row.status === 'Черновик')) return fresh
     Object.assign(row,fresh,{files:row.files})
     return row
-  })
+  }
+  if (id) {
+    const index = allDocuments.value.findIndex(row=>row.remoteId===id)
+    const fresh = fromServer(rows[0],account)
+    if (index < 0) allDocuments.value.unshift(fresh)
+    else allDocuments.value[index] = reconcile(allDocuments.value[index],fresh)
+  } else {
+    const current = new Map(allDocuments.value.map(r=>[r.remoteId,r]))
+    allDocuments.value = rows.map(item => reconcile(current.get(item.id),fromServer(item,account)))
+  }
 }
 
 export async function confirmRead(batch:DocumentRow[]) {

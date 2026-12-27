@@ -78,11 +78,16 @@ onMounted(async()=>{
   busy.value=true
   try {
     if (original) {
+      const before=original.incoming
       const detail=await request(docUrl(original))
       const fresh=fromServer(detail,actor)
+      fresh.files=original.files
       await readFiles(fresh,detail)
+      if ((original.revision ?? 0) > (fresh.revision ?? 0)) throw Error('Документ изменился. Откройте его заново.')
+      // A receipt can arrive on the socket while the files are downloading.
+      if (original.incoming !== before && original.revision === fresh.revision) fresh.incoming=original.incoming
       Object.assign(original,fresh)
-      Object.assign(data,structuredClone(detail.incoming))
+      Object.assign(data,structuredClone(toRaw(fresh.incoming)))
       Object.assign(base,{date:fresh.date,due:fresh.due,group:fresh.group,subject:fresh.subject})
       files.value=fresh.files
       fileList=files.value
@@ -165,7 +170,7 @@ async function saveRemote(send:boolean) {
   fileList=files.value
   editing.value=false
   dialog.value=send?'journal':undefined
-  emit('saved',original ?? allDocuments.value[0])
+  emit('saved',original ?? local ?? allDocuments.value[0])
 }
 async function persist(send:boolean) {
   if (busy.value || !loaded.value) return
@@ -261,7 +266,7 @@ function saveResolution() {
             <label>Факт<input v-model="data.fact" type="date"></label>
           </div>
           <div class="grid two">
-            <label>Группа<select v-model="base.group" @change="refreshNumber"><option v-for="name in types" :key="name">{{name}}</option></select></label>
+            <label>Группа<select :disabled="!!original" v-model="base.group" @change="refreshNumber"><option v-for="name in types" :key="name">{{name}}</option></select></label>
             <label>Название<input v-model="base.subject" placeholder="Из содержания или имени файла"></label>
           </div>
           <div class="heading">Корреспонденты ({{data.correspondents.length}})

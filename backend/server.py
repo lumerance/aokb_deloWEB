@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+from threading import BoundedSemaphore
 from urllib.parse import urlsplit, parse_qsl, unquote
 
 from documents import documents
@@ -21,6 +22,14 @@ from storage import Problem, authenticated, check, connect, directory, dump, ini
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / 'dist-server'
 MB = 1024**2
+UPLOAD_SLOTS = BoundedSemaphore(3)
+CSP = ("default-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; "
+       "frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'")
+
+
+def invalid_number(value):
+    raise ValueError('Недопустимое число')
 
 
 def bootstrap():
@@ -47,7 +56,7 @@ def parse_form(media, raw):
         content = part.get_payload(decode=True)
         if name == 'metadata' and data is None:
             check(len(content) <= MB, 'Слишком много реквизитов', 413)
-            data = json.loads(content)
+            data = json.loads(content, parse_constant=invalid_number)
             check(isinstance(data, dict))
         else:
             filename = part.get_filename()
@@ -62,13 +71,16 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # Do not log search queries or document paths.
 
-    def reply(self, status, content, media='application/json; charset=utf-8'):
+    def reply(self, status, content, media='application/json; charset=utf-8', immutable=False):
         if not isinstance(content, bytes):
             content = dump(content).encode()
         self.send_response(status)
         self.send_header('Content-Type', media)
         self.send_header('Content-Length', str(len(content)))
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', 'public, max-age=31536000, immutable' if immutable else 'no-store')
+        self.send_header('Content-Security-Policy', CSP)
+        self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+        self.send_header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         self.send_header('X-Frame-Options', 'DENY')
@@ -79,7 +91,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         media = self.headers.get('Content-Type', '')
-        length = int(self.headers.get('Content-Length', 0))
+        lengths = self.headers.get_all('Content-Length', ['0'])
+        check(len(lengths) == 1 and re.fullmatch('[0-9]+', lengths[0]))
+        length = int(lengths[0])
         form = media.split(';')[0] == 'multipart/form-data'
         check(not self.headers.get('Transfer-Encoding') and length >= 0)
         check(length <= (32 if form else 1)*MB, 'Превышен размер запроса', 413)
@@ -90,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
         if form:
             return parse_form(media, raw)
         check(media.split(';')[0] == 'application/json', 'Ожидается JSON', 415)
-        body = json.loads(raw)
+        body = json.loads(raw, parse_constant=invalid_number)
         check(isinstance(body, dict))
         return body, []
 
@@ -109,6 +123,7 @@ class Handler(BaseHTTPRequestHandler):
             if signing_in:
                 return login(db, body, self.client_address[0])
             actor = authenticated(db, token)
+            self.actor_id = actor['id']
             if path[0] in ('documents', 'incoming'):
                 return documents(db, actor, method, path, body, query, files)
             return directory(db, actor, token, method, path, body, query)
@@ -120,12 +135,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self.server.subscribers.serve(self)
             if url.path.startswith('/api/v1/'):
                 path = [unquote(k) for k in url.path[8:].split('/')]
-                data = self.api(path, dict(parse_qsl(url.query, max_num_fields=40)))
+                form = self.headers.get('Content-Type', '').split(';')[0] == 'multipart/form-data'
+                if form:
+                    upload = (len(path) == 3 and path[0] == 'documents' and path[-1] in ('incoming', 'attachments'))
+                    check(self.command == 'POST' and (path == ['incoming'] or upload), 'Вложения не ожидаются', 415)
+                    check(UPLOAD_SLOTS.acquire(blocking=False), 'Сервер занят загрузкой файлов. Повторите позже.', 503)
+                try:
+                    data = self.api(path, dict(parse_qsl(url.query, max_num_fields=40)))
+                finally:
+                    if form:
+                        UPLOAD_SLOTS.release()
+                if self.command == 'POST':
+                    if path == ['auth', 'logout']:
+                        self.server.subscribers.recheck(token=self.headers['Authorization'][7:])
+                    elif path == ['auth', 'password']:
+                        self.server.subscribers.recheck(user_id=self.actor_id)
+                    elif path[:2] == ['admin', 'users'] and path[3:] == ['password']:
+                        self.server.subscribers.recheck(user_id=path[2])
                 directory_changed = path[:2] == ['admin', 'users'] and len(path) <= 3
                 documents_changed = path[0] in ('documents', 'incoming') and path[:2] != ['incoming', 'number']
                 if self.command != 'GET' and (documents_changed or directory_changed):
                     self.server.subscribers.publish(data, self.headers['Authorization'][7:],
-                                                    self.headers.get('X-Delo-Tab'), directory_changed)
+                                                    self.headers.get('X-Delo-Tab'), directory_changed,
+                                                    version_change=path[2:] == ['actions'])
                 if isinstance(data, bytes):
                     return self.reply(200, data, 'application/octet-stream')
                 return self.reply(200, data)
@@ -137,7 +169,9 @@ class Handler(BaseHTTPRequestHandler):
             path = 'index.html' if url.path == '/' else url.path[1:]
             check(re.fullmatch(r'index\.html|delo(-aokb)?\.svg|assets/[\w-][\w.-]*', path)
                   and (WEB/path).is_file(), 'Страница не найдена', 404)
-            return self.reply(200, (WEB/path).read_bytes(), mimetypes.guess_type(path)[0] or 'application/octet-stream')
+            hashed = bool(re.fullmatch(r'assets/[\w.-]+-[\w-]{8,}\.(js|css|woff2|webp)', path))
+            media = 'text/javascript' if path.endswith('.js') else mimetypes.guess_type(path)[0]
+            return self.reply(200, (WEB/path).read_bytes(), media or 'application/octet-stream', hashed)
         except Problem as e:
             self.reply(e.status, dict(detail=str(e)))
         except sqlite3.IntegrityError:

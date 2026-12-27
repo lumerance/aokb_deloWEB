@@ -154,6 +154,56 @@ class BackendTest(unittest.TestCase):
         card['references'] *= 2
         self.denied(422, self.clerk, 'POST', 'incoming', body)
 
+    def test_reader_migration(self):
+        message = dict(group='Входящие документы', date=self.date, subject='Письмо', send=True,
+                       incoming=dict(correspondents=[], instructions=[], recipients=[self.first['id']]))
+        letter = self.call(self.clerk, 'POST', 'incoming', message)
+        project = dict(group='Заявки', subject='Заявка', date=self.date, section='projects',
+                       draft_reviewers=[self.first['id']])
+        draft = self.call(self.clerk, 'POST', 'documents', project)
+        self.db.execute('DROP TABLE document_readers')
+        initialize(self.db, self.fail)
+        initialize(self.db, self.fail)
+        self.assertEqual(self.call(self.clerk, 'GET', 'documents')['total'], 2)
+        visible = self.call(self.first, 'GET', 'documents')['items']
+        self.assertEqual([row['id'] for row in visible], [letter['id']])
+        self.assertEqual(self.call(self.admin, 'GET', 'documents')['total'], 0)
+        self.denied(404, self.first, 'GET', 'documents/'+draft['id'])
+        self.denied(409, self.clerk, 'PATCH', 'documents/'+draft['id'], dict(revision=True, subject='Ошибка'))
+        self.assertEqual(self.call(self.clerk, 'GET', 'documents/'+draft['id'])['subject'], 'Заявка')
+
+    def test_password_limits_and_revocation(self):
+        data = dict(username='clerk', password=self.password)
+        with self.db:
+            key, other = [login(self.db, data, 'local')['access_token'] for _ in range(2)]
+        def change():
+            with self.db:
+                directory(self.db, self.clerk, key, 'POST', ['auth','password'],
+                          dict(current_password=self.password, new_password=uid()), {})
+        with self.db:
+            self.db.executemany("INSERT INTO attempts VALUES (?,unixepoch())",
+                                [('password:'+self.clerk['id'],)]*15)
+        with self.assertRaises(Problem) as failure:
+            change()
+        self.assertEqual(failure.exception.status, 429)
+        with self.db:
+            self.db.execute('UPDATE attempts SET at=at-61')
+        change()
+        self.assertEqual(authenticated(self.db, key)['id'], self.clerk['id'])
+        with self.assertRaises(Problem):
+            authenticated(self.db, other)
+
+    def test_unsent_registration(self):
+        card = dict(group='Входящие документы', date=self.date, subject='Письмо', send=False,
+                    incoming=dict(correspondents=[], instructions=[], recipients=[self.first['id']]))
+        doc = self.call(self.clerk, 'POST', 'incoming', card)
+        endpoint = 'documents/'+doc['id']+'/incoming'
+        self.denied(409, self.clerk, 'POST', endpoint, dict(card, group='Заявки', revision=1))
+        self.assertEqual(self.call(self.first, 'GET', 'documents')['total'], 0)
+        self.call(self.clerk, 'POST', endpoint, dict(card, send=True, revision=1))
+        self.assertEqual(self.call(self.first, 'GET', 'documents')['total'], 1)
+        self.assertEqual(self.call(self.second, 'GET', 'documents')['total'], 0)
+
     def test_backup(self):
         with self.db:
             login(self.db, dict(username='clerk', password=self.password), 'local')

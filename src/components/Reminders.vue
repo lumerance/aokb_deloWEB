@@ -31,7 +31,7 @@ const loading = ref(false)
 let retry: number | undefined
 let disposed = false
 let pendingRefresh = false
-async function load() {
+async function load(id?:string) {
   const account = me.value
   if (!online || !account || disposed) return
   clearTimeout(retry)
@@ -40,7 +40,7 @@ async function load() {
   failed.value = false
   try {
     if (account.delo_backend) {
-      if (await refreshWorkspace() === false) pendingRefresh = true
+      if (await refreshWorkspace(id) === false) pendingRefresh = true
       return
     }
     const reviews = await pages('/documents','documents',{section:'review'})

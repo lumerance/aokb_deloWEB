@@ -3,7 +3,7 @@ import json
 import time
 
 from incoming import register, distribute, reference_target
-from storage import Problem, allowed, array, check, day, dump, field, now, uid, audit, page, catalogue, permits
+from storage import index_document, Problem, allowed, array, check, day, dump, field, now, uid, audit, page, catalogue, permits
 from workflow import edit_project, submit, decide, revise
 
 
@@ -75,7 +75,9 @@ def search(db, doc, query):
 
 def listing(db, who, query):
     result = []
-    for row in db.execute('SELECT data FROM documents ORDER BY rowid DESC'):
+    candidates = db.execute('''SELECT d.data FROM document_readers r JOIN documents d ON d.id=r.doc
+                               WHERE r.reader=? ORDER BY d.rowid DESC''', (who,))
+    for row in candidates:
         doc = visible(db, json.loads(row[0]), who)
         if not doc or not search(db, doc, query):
             continue
@@ -122,6 +124,8 @@ def reserve(db, actor, body):
     template = number_template(group, day(body, 'date', True)[:4])
     db.execute('DELETE FROM reservations WHERE id=? AND owner=?', (field(body, 'reservation'), actor['id']))
     number = next_number(db, template)
+    count = db.execute('SELECT count(*) FROM reservations WHERE owner=?', (actor['id'],)).fetchone()[0]
+    check(count < 30, 'Слишком много открытых регистраций. Закройте лишние формы.', 429)
     key = uid()
     db.execute('INSERT INTO reservations VALUES (?,?,?,?,?)',
                (key, number, actor['id'], template, int(time.time()) + 8*3600))
@@ -158,12 +162,15 @@ def attach(db, doc, actor, upload):
 def write(db, doc, actor, action):
     doc['revision'] += 1
     db.execute('UPDATE documents SET data=? WHERE id=?', (dump(doc), doc['id']))
+    if doc['revision'] == 1 or action in ('submit', 'distribute'):
+        index_document(db, doc)
     if action:
         audit(db, actor, action, doc)
     return visible(db, doc, actor['id'])
 
 
 def save_incoming(db, doc, actor, body, uploads):
+    check(body.get('group') == doc['group'], 'Нельзя сменить группу зарегистрированного документа', 409)
     check(not doc.get('incoming', {}).get('deliveries'), 'Отправленный документ нельзя изменять', 409)
     previous = doc['attachments']
     doc.update(date=day(body, 'date', True), group=field(body, 'group'), attachments=[])
@@ -246,11 +253,14 @@ def retrieve(db, view, tail):
         rows = db.execute('SELECT version,data FROM versions WHERE doc=? AND version<?', (key, number))
         return dict(versions=[dict(version_number=v, document_id=key, snapshot=json.loads(data)) for v, data in rows])
     if len(tail) == 2 and tail[0] == 'attachments':
-        snapshots = [view]
-        snapshots.extend(json.loads(row[0]) for row in db.execute(
-            'SELECT data FROM versions WHERE doc=? AND version<?', (key, number)))
-        if any(f['id'] == tail[1] for s in snapshots for f in s['attachments']):
-            return db.execute('SELECT content FROM files WHERE doc=? AND id=?', (key, tail[1])).fetchone()[0]
+        def includes(snapshot):
+            return any(f['id'] == tail[1] for f in snapshot['attachments'])
+
+        if includes(view) or any(includes(json.loads(row[0])) for row in db.execute(
+                'SELECT data FROM versions WHERE doc=? AND version<? ORDER BY version DESC', (key, number))):
+            file = db.execute('SELECT content FROM files WHERE doc=? AND id=?', (key, tail[1])).fetchone()
+            if file:
+                return file[0]
     raise Problem(404, 'Запись недоступна')
 
 
@@ -275,6 +285,7 @@ def documents(db, actor, method, path, body, query, uploads):
     if method == 'GET':
         return retrieve(db, view, tail)
     revision = int(query['revision']) if 'revision' in query else body.get('revision')
+    check(type(revision) is int, 'Не указана ревизия документа', 409)
     check(revision == doc['revision'] and revision == view['revision'],
           'Карточка изменилась. Откройте её заново.', 409)
     if method == 'POST' and len(tail) == 3 and tail[0] == 'workflow' and tail[2] == 'decision':
@@ -306,7 +317,7 @@ def documents(db, actor, method, path, body, query, uploads):
         check(len(uploads) == 1)
         added = attach(db, doc, actor, uploads[0])
         write(db, doc, actor, None)
-        return dict(attachment=added, revision=doc['revision'])
+        return dict(attachment=added, revision=doc['revision'], id=doc['id'], initiator_id=actor['id'])
     if len(tail) == 2 and tail[0] == 'attachments' and method == 'DELETE':
         check(any(f['id'] == tail[1] for f in doc['attachments']), 'Файл не найден', 404)
         doc['attachments'] = [f for f in doc['attachments'] if f['id'] != tail[1]]

@@ -92,9 +92,9 @@ async function fill(target:number) {
         }
         if (!canView(candidate)) continue
         // Preserve drafts, files and version snapshots held in the current session.
-        const row = !account.delo_backend && local && Number.isInteger(candidate.revision) && local.revision === candidate.revision && local.assignee_id === candidate.assignee_id
+        const row = local && Number.isInteger(candidate.revision) && local.revision === candidate.revision && local.assignee_id === candidate.assignee_id
           ? local : candidate
-        if (row===local && !row.flow?.draft) row.flow = candidate.flow
+        if (!account.delo_backend && row===local && !row.flow?.draft) row.flow = candidate.flow
         const visible = visibleDocument(row)
         if (visible && canView(visible)) next.push(visible)
       }

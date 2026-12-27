@@ -45,7 +45,7 @@ test('счетчики соответствуют спискам и меняют
 test('регистрация заявки, поиск по названию и номеру', async ({ page }) => {
   await expect(page.getByRole('navigation')).not.toContainText(/Кабинет|События|Пользователи/)
   await page.getByText('Регистрация', { exact: true }).click()
-  await expect(page.locator('nav .choices > *')).toHaveText(['Проект документа','Мои документы'])
+  await expect(page.locator('nav .choices > *')).toHaveText(['Проект документа','Входящий документ','Мои документы'])
   await page.getByText('Проект документа', { exact: true }).click()
   await expect(page.getByLabel('Тип документа').locator('option')).toHaveText(['Заявки'])
   await expect(page.locator('dialog input[type=checkbox]')).toHaveCount(0)

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { openPdf } from '../pdf'
 import FileBlocks from './FileBlocks.vue'
 import { ChevronLeft, ChevronRight, Minus, Plus, Maximize, Download } from '@lucide/vue'
 import {previewFile, previews} from '../attachments'
@@ -23,7 +22,7 @@ const image = ref('')
 const wordUrls: string[] = []
 const loading = ref(true)
 const viewer = ref<HTMLElement>()
-let task: ReturnType<typeof openPdf> | undefined
+let task: ReturnType<typeof import('../pdf').openPdf> | undefined
 let closed = false
 
 async function load() {
@@ -35,23 +34,24 @@ async function load() {
   } catch {
     warning.value='Серверная копия недоступна.'
   }
+  if (closed) return
   const ext=extension(source)
   simplified.value=officeFormats.includes(ext)
   try {
     if (ext === 'pdf') {
-      const data = await source.arrayBuffer()
+      const [{openPdf},data] = await Promise.all([import('../pdf'),source.arrayBuffer()])
       if (closed) return
       task = openPdf(data)
       pdf.value = await task.promise
     } else if (ext === 'docx') {
-      const bytes = new Uint8Array(await file.arrayBuffer())
+      const bytes = new Uint8Array(await source.arrayBuffer())
       if (!closed) pages.value = readWord(bytes,wordUrls)
     } else if (officeFormats.includes(ext)) {
-      pages.value=readOffice(new Uint8Array(await file.arrayBuffer()),ext)
+      pages.value=readOffice(new Uint8Array(await source.arrayBuffer()),ext)
     } else if (['txt', 'csv', 'md'].includes(ext)) {
-      pages.value = [[{ text: await file.text(), center: false, bold: false }]]
+      pages.value = [[{ text: await source.text(), center: false, bold: false }]]
     } else if (['png','jpg','jpeg','gif','webp','bmp'].includes(ext)) {
-      image.value = URL.createObjectURL(file)
+      image.value = URL.createObjectURL(source)
     } else {
       error.value = ['pending','processing'].includes(meta?.state ?? '') ? 'Копия для просмотра ещё готовится. Откройте карточку позже.' :
         meta?.state==='failed' ? 'Не удалось подготовить копию для просмотра.' :

@@ -83,6 +83,15 @@ def connect(path):
     return db
 
 
+def index_document(db, doc):
+    # Candidate rows only. The API still checks access to the specific version.
+    readers = {doc['initiator_id']}
+    readers.update(d['userId'] for d in doc.get('incoming', {}).get('deliveries', []))
+    readers.update(s['user_id'] for s in (doc.get('workflow') or {}).get('steps', []))
+    db.execute('DELETE FROM document_readers WHERE doc=?', (doc['id'],))
+    db.executemany('INSERT INTO document_readers VALUES (?,?)', [(u, doc['id']) for u in readers])
+
+
 def initialize(db, first_password):
     db.executescript("""
     PRAGMA journal_mode=WAL;
@@ -92,7 +101,12 @@ def initialize(db, first_password):
       active INTEGER DEFAULT 1, secret TEXT, permissions TEXT);
     CREATE TABLE IF NOT EXISTS sessions(
       token TEXT PRIMARY KEY, user_id TEXT REFERENCES users ON DELETE CASCADE, expires INTEGER);
+    CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
+    CREATE INDEX IF NOT EXISTS session_owner ON sessions(user_id);
     CREATE TABLE IF NOT EXISTS attempts(address TEXT, at INTEGER);
+    CREATE INDEX IF NOT EXISTS attempt_address ON attempts(address, at);
+    CREATE INDEX IF NOT EXISTS attempt_expiry ON attempts(at);
+    CREATE INDEX IF NOT EXISTS users_by_name ON users(full_name, id);
     CREATE TABLE IF NOT EXISTS groups(name TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS documents(
       id TEXT PRIMARY KEY, number TEXT UNIQUE, owner TEXT REFERENCES users, data TEXT NOT NULL);
@@ -108,10 +122,19 @@ def initialize(db, first_password):
     CREATE TABLE IF NOT EXISTS reservations(
       id TEXT PRIMARY KEY, number TEXT UNIQUE, owner TEXT REFERENCES users ON DELETE CASCADE,
       template TEXT, expires INTEGER);
+    CREATE INDEX IF NOT EXISTS reservation_expiry ON reservations(expires);
+    CREATE INDEX IF NOT EXISTS reservation_owner ON reservations(owner);
     CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, n INTEGER);
     """)
     with db:
         db.execute('BEGIN IMMEDIATE')
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='document_readers'").fetchone():
+            db.execute('''CREATE TABLE document_readers(
+                         reader TEXT NOT NULL, doc TEXT REFERENCES documents ON DELETE CASCADE,
+                         PRIMARY KEY(reader,doc)) WITHOUT ROWID''')
+            db.execute('CREATE INDEX readers_doc ON document_readers(doc)')
+            for row in db.execute('SELECT data FROM documents'):
+                index_document(db, json.loads(row[0]))
         if not db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
             secret = password(first_password())
             db.execute("INSERT INTO users(id,username,full_name,role,secret) VALUES (?,'admin','Администратор','admin',?)", (uid(), secret))
@@ -145,18 +168,27 @@ def authenticated(db, token):
     return row
 
 
-def login(db, body, address):
-    name = field(body, 'username', 80, True)
+def check_attempts(db, address):
     t = int(time.time())
     db.execute('DELETE FROM attempts WHERE at<?', (t-60,))
-    db.execute('DELETE FROM sessions WHERE expires<=?', (t,))
     count = db.execute('SELECT count(*) FROM attempts WHERE address=?', (address,)).fetchone()[0]
     check(count < 15, 'Слишком много попыток. Повторите через минуту', 429)
+    return t
+
+
+def failed_attempt(db, address, t):
+    db.execute('INSERT INTO attempts VALUES (?,?)', (address,t))
+    db.commit()  # Count failed attempts even though the request fails.
+
+
+def login(db, body, address):
+    name = field(body, 'username', 80, True)
+    t = check_attempts(db, address)
+    db.execute('DELETE FROM sessions WHERE expires<=?', (t,))
     row = db.execute('SELECT * FROM users WHERE username=?', (name,)).fetchone()
     valid = matches(body.get('password',''), row['secret'] if row else '00'*16+':'+'00'*32)
     if not valid or not row or not row['active']:
-        db.execute('INSERT INTO attempts VALUES (?,?)', (address,t))
-        db.commit()  # Count failed attempts even though the request fails.
+        failed_attempt(db, address, t)
         raise Problem(401,'Неверный логин или пароль')
     token = secrets.token_urlsafe(32)
     db.execute('INSERT INTO sessions VALUES (?,?,?)', (digest(token), row['id'], t+8*3600))
@@ -181,13 +213,22 @@ def directory(db, actor, token, method, path, body, query):
         audit(db, actor, 'logout')
         return {}
     if path == ['auth','password'] and method == 'POST':
-        check(matches(body.get('current_password',''),actor['secret']), 'Неверный текущий пароль')
+        key = 'password:' + actor['id']
+        t = check_attempts(db, key)
+        if not matches(body.get('current_password',''),actor['secret']):
+            failed_attempt(db, key, t)
+            raise Problem(422, 'Неверный текущий пароль')
         db.execute('UPDATE users SET secret=? WHERE id=?', (password(body.get('new_password')),actor['id']))
         db.execute('DELETE FROM sessions WHERE user_id=? AND token<>?',(actor['id'],digest(token)))
         audit(db,actor,'password')
         return {}
     if path == ['users'] and method == 'GET':
-        return page([profile(r) for r in db.execute('SELECT * FROM users ORDER BY full_name,id')],query)
+        offset, limit = int(query.get('offset',0)), int(query.get('limit',200))
+        check(offset>=0 and 1<=limit<=500)
+        rows = db.execute('''SELECT id,username,full_name,position,department,active,role FROM users
+                             ORDER BY full_name,id LIMIT ? OFFSET ?''', (limit,offset))
+        return dict(items=[profile(r) for r in rows], offset=offset, limit=limit,
+                    total=db.execute('SELECT COUNT(*) FROM users').fetchone()[0])
     if path == ['catalog'] and method == 'GET':
         incoming = query.get('purpose') == 'documents'
         return {'groups':[g for g in catalogue(db) if permits(actor,g) and (g['kind']=='Входящие') == incoming]}

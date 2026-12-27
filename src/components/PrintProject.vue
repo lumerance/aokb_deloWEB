@@ -5,7 +5,6 @@ import { approved, decisions, stepName, timestamp } from '../workflow'
 import { userName } from '../users'
 import { extension, readWord } from '../files'
 import {previewFile} from '../attachments'
-import { openPdf } from '../pdf'
 import FileBlocks from './FileBlocks.vue'
 
 const props = defineProps<{row:DocumentRow; version:number}>()
@@ -32,7 +31,9 @@ async function render(file:File) {
   if (['png','jpg','jpeg','gif','webp','bmp'].includes(ext)) return [picture(file)]
   if (['txt','csv','md'].includes(ext)) return [[{text:await file.text(),center:false,bold:false}]]
   if (ext !== 'pdf') throw Error()
-  const task = openPdf(await file.arrayBuffer())
+  const [{openPdf},data] = await Promise.all([import('../pdf'),file.arrayBuffer()])
+  if (closed) return []
+  const task = openPdf(data)
   const result = []
   try {
     const pdf = await task.promise

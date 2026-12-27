@@ -16,6 +16,7 @@ def backup(source, destination):
         pass
     with closing(connect(source)) as db, closing(sqlite3.connect(destination)) as copy:
         db.backup(copy)
+        copy.execute('PRAGMA secure_delete=ON')
         with copy:
             copy.execute('DELETE FROM sessions')
             copy.execute('DELETE FROM attempts')
