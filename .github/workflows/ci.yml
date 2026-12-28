@@ -82,6 +82,17 @@ jobs:
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-bookworm
+        env:
+          POSTGRES_DB: delo_test
+          POSTGRES_PASSWORD: ci-temporary
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d delo_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       COMPOSE_PROJECT_NAME: delo-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -95,6 +106,19 @@ jobs:
       - name: Validate Compose files
         run: |
           bash scripts/init-env.sh
+          cat > .env <<EOF
+          PGHOST=host.docker.internal
+          PGPORT=${{ job.services.postgres.ports['5432'] }}
+          PGDATABASE=delo_test
+          PGUSER=delo_ci
+          DELO_DB_PASSWORD=ci-app-temporary
+          PGSSLMODE=disable
+          EOF
+          docker exec -i ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U postgres -d delo_test <<'SQL'
+          CREATE ROLE delo_ci LOGIN PASSWORD 'ci-app-temporary';
+          CREATE SCHEMA delo_ci AUTHORIZATION delo_ci;
+          SQL
+          echo "DELO_TEST_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
           docker compose config -q
           docker compose -f compose.local.yaml config -q
           docker compose -f compose.frontend.yaml config -q
@@ -103,7 +127,10 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Start isolated stack
         run: |
-          docker compose up -d --build --wait --wait-timeout 180
+          docker compose build
+          DELO_ADMIN_PASSWORD="$DELO_TEST_PASSWORD" docker compose run --rm -T --no-deps -e DELO_ADMIN_PASSWORD server python3 backend/init_admin.py
+          docker compose run --rm -T --no-deps server python3 backend/init_admin.py
+          docker compose up -d --wait --wait-timeout 180
           docker compose exec -T server nginx -e stderr -t
           docker compose exec -T redis redis-cli INFO server | grep "^redis_version:8\."
           curl --retry 10 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:8080/health/ready

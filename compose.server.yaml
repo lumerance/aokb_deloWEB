@@ -1,24 +1,4 @@
 services:
-  db:
-    image: postgres:16-bookworm
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: delo
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run bash scripts/init-env.sh}
-      APP_PASSWORD: ${DELO_DB_PASSWORD:?Set DELO_DB_PASSWORD in .env}
-      POSTGRES_INITDB_ARGS: --encoding=UTF8
-    volumes:
-      - type: bind
-        source: ./data/postgres
-        target: /var/lib/postgresql/data
-        bind:
-          create_host_path: false
-      - ./scripts/init-postgres.sh:/docker-entrypoint-initdb.d/10-delo.sh:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d delo"]
-      interval: 5s
-      timeout: 4s
-      retries: 20
   converter:
     build:
       context: .
@@ -75,6 +55,8 @@ services:
       context: .
       target: combined
     init: true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     tmpfs:
       - /tmp:size=256m,mode=1777
       - /etc/delo-tls:uid=10001,gid=10001,mode=0700,size=1m
@@ -83,18 +65,17 @@ services:
       - "127.0.0.1:${HTTPS_PORT:-8443}:8443"
     networks: [default, broker]
     depends_on:
-      db:
-        condition: service_healthy
       converter:
         condition: service_started
     environment:
       DELO_DB: postgres
       DELO_REDIS_URL: redis://redis:6379
-      PGHOST: db
-      PGUSER: delo_app
-      PGDATABASE: delo
+      PGHOST: ${PGHOST:?Set PGHOST in .env}
+      PGPORT: "${PGPORT:-5432}"
+      PGDATABASE: ${PGDATABASE:?Set PGDATABASE in .env}
+      PGUSER: ${PGUSER:?Set PGUSER in .env}
       PGPASSWORD: ${DELO_DB_PASSWORD:?Set DELO_DB_PASSWORD in .env}
-      DELO_ADMIN_PASSWORD: ${DELO_ADMIN_PASSWORD:?Set DELO_ADMIN_PASSWORD in .env}
+      PGSSLMODE: ${PGSSLMODE:-require}
       DELO_PREVIEW_SOCKET: /ipc/preview.sock
     volumes:
       - ./data/ipc:/ipc:ro

@@ -38,7 +38,7 @@ def bootstrap():
     if secret:
         return secret
     if not sys.stdin.isatty():
-        raise SystemExit('При первом запуске задайте DELO_ADMIN_PASSWORD (от 12 символов).')
+        raise SystemExit('Для создания admin выполните docker compose run --rm --no-deps server python3 backend/init_admin.py или задайте DELO_ADMIN_PASSWORD для автономного запуска.')
     while True:
         password = getpass('Задайте пароль admin (12–256 символов): ')
         if 12 <= len(password.strip()) <= len(password) <= 256 and password == getpass('Повторите пароль: '):

@@ -14,17 +14,17 @@
 
 В Docker Compose Nginx и FastAPI запущены вместе в `server`. Nginx раздаёт frontend и направляет REST-запросы в FastAPI, а соединения WSS в отдельный процесс FastAPI (`websocket`). Уведомления между ними идут через Redis. PostgreSQL хранит документы и решения. [Схема, HTTPS и проверка сервисов](docs/services.md).
 
-На **новом сервере** с Docker Compose 2.24.4+ выполните в корне репозитория
+Для Docker Compose 2.24.4+ нужна [внешняя PostgreSQL](docs/postgres.md) с отдельной базой или схемой приложения. Если переносите данные, сначала выполните перенос. Для запуска с готовой базой выполните в корне проекта
 
 ```bash
 bash scripts/init-env.sh
-docker compose up -d --build --wait
-docker compose ps
+# Заполните .env по образцу .env.example
+docker compose build
+docker compose run --rm --no-deps server python3 backend/init_admin.py
+docker compose up -d --wait
 ```
 
-Откройте http://localhost:8080. Первый вход — `admin` с паролем `DELO_ADMIN_PASSWORD` из локального `.env`. Сразу смените пароль в профиле. Изменение значения в файле не сбрасывает пароль существующей учётной записи. Сохраните `.env` с правами 600 и защищайте резервные копии базы. Доступ к Docker позволяет читать переменные контейнеров. Не публикуйте вывод `docker compose config` с паролями, для проверки используйте `docker compose config -q`.
-
-**При обновлении с именованных томов PostgreSQL или SQLite сначала выполните [перенос](docs/postgres.md)**. Основная сборка хранит базу в `./data/postgres`, использует `./data/ipc` для сокета LibreOffice и Redis 8 для уведомлений. Для автономной SQLite сохранён прежний `compose.local.yaml`.
+Команда инициализации применяет миграции. Если пользователей ещё нет, введите пароль для входа на сайт под именем `admin`. Повторный запуск сохраняет существующие пароли. Откройте http://localhost:8080. Контейнеры — server, websocket, redis и converter. Локальный каталог `./data/ipc` нужен для сокета LibreOffice.
 
 Без Docker настройте PostgreSQL по инструкции выше, установите зависимости Python из backend/requirements.txt, выполните `npm ci`, `npm run build:server`, затем `npm run serve`. Для запуска с LibreOffice используйте `bash scripts/start-office.sh`. Вариант с SQLite запускается через `DELO_DB=sqlite npm run serve`.
 

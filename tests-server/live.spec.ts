@@ -9,7 +9,7 @@ test('Два сеанса, решение, новая версия, рассыл
     throw Error('Для теста требуется отдельный проект Docker Compose')
   }
   const password=compose
-    ? execFileSync('docker',['compose','exec','-T','server','printenv','DELO_ADMIN_PASSWORD'],{encoding:'utf8'}).trim()
+    ? process.env.DELO_TEST_PASSWORD!
     : randomUUID()
   const run=()=>spawn('python3',['backend/server.py','--port',url ? new URL(url).port : '0','--data-dir',info.outputPath('db')],{
     env:{...process.env,DELO_DB:process.env.DELO_TEST_POSTGRES==='1'?'postgres':'sqlite',DELO_ADMIN_PASSWORD:password},stdio:['ignore','pipe','inherit'],
