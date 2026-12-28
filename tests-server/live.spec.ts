@@ -1,29 +1,36 @@
 import {test, expect, type Page} from '@playwright/test'
-import {spawn} from 'node:child_process'
+import {execFileSync,spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {once} from 'node:events'
 
 test('Два сеанса, решение, новая версия, рассылка и перезапуск реального сервера',async({browser},info)=>{
-  const password=randomUUID()
+  const compose = process.env.DELO_TEST_COMPOSE==='1'
+  if (compose && !/^delo-ci-\d+-\d+$/.test(process.env.COMPOSE_PROJECT_NAME ?? '')) {
+    throw Error('Для теста требуется отдельный проект Docker Compose')
+  }
+  const password=compose
+    ? execFileSync('docker',['compose','exec','-T','server','cat','/app-private/initial-admin'],{encoding:'utf8'}).trim()
+    : randomUUID()
   const run=()=>spawn('python3',['backend/server.py','--port',url ? new URL(url).port : '0','--data-dir',info.outputPath('db')],{
     env:{...process.env,DELO_DB:process.env.DELO_TEST_POSTGRES==='1'?'postgres':'sqlite',DELO_ADMIN_PASSWORD:password},stdio:['ignore','pipe','inherit'],
   })
-  let url=''
-  let server=run()
+  let url=compose ? 'https://localhost:8443/' : ''
+  let server=compose ? undefined : run()
   async function ready(){
+    if (!server) return
     const [line]=await once(server.stdout,'data')
     url=line.toString().match(/http:\/\/[^ ]+/)[0]
   }
   async function stop(){
-    if (server.exitCode===null) {
+    if (server?.exitCode===null) {
       const stopped=once(server,'exit')
       server.kill()
       await stopped
     }
   }
-  const adminContext=await browser.newContext()
+  const adminContext=await browser.newContext({ignoreHTTPSErrors:compose})
   const admin=await adminContext.newPage()
-  const user=await browser.newPage()
+  const user=await browser.newPage({ignoreHTTPSErrors:compose})
   const signals:string[]=[]
   user.on('websocket',ws=>{
     if (ws.url().endsWith('/api/v1/events')) ws.on('framereceived',frame=>signals.push(String(frame.payload)))
@@ -136,7 +143,7 @@ test('Два сеанса, решение, новая версия, рассыл
     await expect(user.locator('.reminders b')).toHaveText('1')
     await user.getByRole('button',{name:first}).click()
     await expect(user.locator('dialog')).toContainText('1/2')
-    if (process.env.DELO_PREVIEW_SOCKET) {
+    if (compose || process.env.DELO_PREVIEW_SOCKET) {
       await expect(user.locator('canvas')).toHaveAttribute('width','1400',{timeout:35000})
     }
     await user.getByTitle('Управление файлами').click()
@@ -188,10 +195,14 @@ test('Два сеанса, решение, новая версия, рассыл
     admin.on('websocket', ws=>ws.on('framereceived',frame=>{
       if (frame.payload==='ready') resumed=true
     }))
-    await stop()
-    server=run()
-    await ready()
-    await expect.poll(()=>resumed).toBe(true)
+    if (compose) {
+      execFileSync('docker',['compose','restart','websocket'],{timeout:30000})
+    } else {
+      await stop()
+      server=run()
+      await ready()
+    }
+    await expect.poll(()=>resumed,{timeout:30000}).toBe(true)
     await admin.keyboard.press('Escape')
     await open(admin,'incoming',new RegExp(first))
     await expect(form).toContainText('Ознакомились 1 из 1')

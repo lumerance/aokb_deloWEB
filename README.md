@@ -166,3 +166,7 @@ npm run test:api
 - [Выбор группы при регистрации](https://eos.ru/wp-content/uploads/2022/09/registracziya-dokumentov.jpg)
 - [Ознакомление с документами и резолюции](https://eos.ru/wp-content/uploads/2022/09/oznakomlenie-s-dokumentami-i-vvod-otchetov.jpg)
 - [Списки документов](https://eos.ru/wp-content/uploads/2022/09/personalizacziya-prostranstva-dlya-raboty-s-dokumentami.jpg)
+
+## CI
+
+[GitHub Actions](https://github.com/lumerance/aokb_deloWEB/actions/workflows/ci.yml) запускает проверки при push в main, в pull request и вручную через Run workflow. Три независимых задания проверяют сборку и браузерные сценарии, backend с миграцией и Redis, а также запуск всех контейнеров с проверкой HTTPS, WSS и предпросмотра Office. Используются временные базы и отдельный проект Compose. Доступ к рабочему серверу и секреты репозитория не требуются. Автоматического развёртывания нет.
