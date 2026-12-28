@@ -505,3 +505,12 @@ test('защита от случайного закрытия и проверк�
   await page.locator('a[href="#/list/projects/2"]').click()
   await expect(page.locator('tbody tr')).toHaveCount(0)
 })
+
+test('быстрый поиск принимает клик у верхнего края без внутренней рамки', async ({page}) => {
+  const form = page.getByRole('search')
+  const input = form.getByLabel('Быстрый поиск')
+  await form.click({position:{x:12,y:3}})
+  await expect(input).toBeFocused()
+  await expect(input).toHaveCSS('outline-style','none')
+  await expect(form).not.toHaveCSS('box-shadow','none')
+})

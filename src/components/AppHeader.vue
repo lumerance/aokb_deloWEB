@@ -100,7 +100,8 @@ nav > a { display: flex; align-items: center; padding: 0 .65rem; height: 100% }
 nav > a:is(:hover, [aria-current]) { background: var(--selection) }
 form { margin-left: auto; margin-right: .9rem; width: 19.8rem; min-width: 0; height: 2.44rem; background: white; border: 1px solid #bec7d1; border-radius: 7px; overflow: hidden }
 form:focus-within { border-color: var(--blue); box-shadow: 0 0 0 2px var(--selection) }
-input { font: 1.05rem Arial, sans-serif; border: 0; min-width: 0; width: 100%; padding: 0 .55rem; background: transparent }
+input { height: 100%; font: 1.05rem Arial, sans-serif; border: 0; min-width: 0; width: 100%; padding: 0 .55rem; background: transparent }
+input:focus-visible { outline: none }
 input::placeholder { color: #737f8c }
 form button { display: grid; place-items: center; flex: none; width: 2.5rem; height: 100%; background: var(--subtle); color: #485d70 }
 form button:hover { background: var(--selection) }

@@ -7,7 +7,7 @@ onMounted(() => element.value!.showModal())
 </script>
 
 <template>
-  <dialog ref="element" :class="{ 'document-window': badge }" :aria-label="title" @cancel.prevent="$emit('close')">
+  <dialog ref="element" :class="{ 'document-window': badge }" :aria-label="title" @cancel.self.prevent="$emit('close')">
     <div class="caption">
       <b v-if="badge">{{ badge }}</b><span>{{ title }}</span>
       <button aria-label="Закрыть" title="Закрыть" @click="$emit('close')">×</button>
