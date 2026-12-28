@@ -33,7 +33,10 @@ def register(db, doc, body):
         'copy', 'access', 'composition', 'delivery', 'postalNumber', 'content', 'rubrics',
         'links', 'note', 'covering', 'addressees')}
     card['access'] = card['access'] or 'Общий'
-    check(card['access'] in ('Общий', 'Ограниченный', 'Закрытый'), 'Неизвестный уровень доступа')
+    check(card['access'] in ('Общий', 'ДСП', 'Ограниченный', 'Закрытый'), 'Неизвестный уровень доступа')
+    for flag in ('electronicOriginal', 'urgent', 'personalAccess'):
+        card[flag] = data.get(flag, False)
+        check(isinstance(card[flag], bool), 'Некорректное значение отметки')
     card.update(documentType=field(data, 'documentType', 150),
                 executor=field(data, 'executor', 500), references=references(db, doc, data))
     card.update(fact=day(data, 'fact'), correspondents=[], instructions=[], deliveries=[],

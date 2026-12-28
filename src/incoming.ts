@@ -21,6 +21,9 @@ export interface Incoming {
   references?:DocumentLink[]
   copy:string
   access:string
+  electronicOriginal?:boolean
+  urgent?:boolean
+  personalAccess?:boolean
   fact:string
   composition:string
   delivery:string

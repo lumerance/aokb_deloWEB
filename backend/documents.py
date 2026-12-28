@@ -25,7 +25,7 @@ def visible(db, doc, who):
             card = doc['incoming']
             refs = [r if reference_target(db, r['id'], who) else {}
                     for r in card.get('references', [])]
-            if card.get('access') in ('Ограниченный', 'Закрытый'):
+            if card.get('personalAccess') or card.get('access') in ('ДСП', 'Ограниченный', 'Закрытый'):
                 tasks = [dict(t, executors=[who]) for t in card['instructions'] if who in t['executors']]
                 card = dict(card, recipients=[who], instructions=tasks, addressees='')
                 doc = dict(doc, resolution='\n'.join(t['text'] for t in tasks))

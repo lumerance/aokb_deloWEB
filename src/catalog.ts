@@ -48,7 +48,7 @@ export async function saveGroup(input:Group,original:string) {
   checkAdmin()
   const {name,kind,prefix,number_format,active,requires_signature}=input
   if (!name || !categories.includes(kind) || !/^[\p{L}\p{N}_-]{1,10}$/u.test(prefix) || !number_format.includes('{counter}'))
-    throw Error('Проверьте название, префикс и формат номера. В формате нужен {counter}.')
+    throw Error('Проверьте название, префикс и формат номера.')
   const body={name,kind,prefix,number_format,active,requires_signature}
   if (online) {
     await request('/admin/groups'+(original ? '/'+encodeURIComponent(original) : ''),original?'PATCH':'POST',body)

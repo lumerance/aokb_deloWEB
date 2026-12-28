@@ -214,10 +214,13 @@ class BackendTest(unittest.TestCase):
         self.denied(404,self.pending,'GET',preview)
         self.assertEqual(self.call(self.first,'GET',preview),('sample.docx',b'original'))
         self.denied(403,self.clerk,'POST',path+'/distribute',dict(revision=1,recipients=[self.pending['id']]))
-        for access in ('Закрытый','Ограниченный'):
+        for access in ('Закрытый','Ограниченный','ДСП','Общий'):
+            card.update(personalAccess=access=='Общий', urgent=True, electronicOriginal=True)
             card['access'] = access
             message = self.call(self.clerk,'POST','incoming',body)
             view = self.call(self.second,'GET','documents/'+message['id'])
+            self.assertTrue(view['incoming']['urgent'])
+            self.assertTrue(view['incoming']['electronicOriginal'])
             self.assertNotIn('Личное поручение',str(view))
             self.assertNotIn(self.first['id'],str(view))
             self.assertIn('Личное поручение',str(self.call(self.first,'GET','documents/'+message['id'])))

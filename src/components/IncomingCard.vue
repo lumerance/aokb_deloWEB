@@ -37,8 +37,13 @@ const data=reactive<Incoming>(original?.incoming ? structuredClone(toRaw(origina
   instructions:original?.resolution ? [{...instruction(),author:original.author ?? '',text:original.resolution,plan:original.due}] : [],
   recipients:[],deliveries:[]
 })
-const accessOptions=['Общий','Ограниченный','Закрытый']
-const deliveryOptions=['VipNet','эл.почта','Заказное письмо']
+if (!online && original && original.assignee_id!==actor.id && (data.personalAccess || data.access!=='Общий')) {
+  data.recipients=[actor.id]
+  data.addressees=''
+  data.instructions=data.instructions.filter(t=>t.executors.includes(actor.id)).map(t=>({...t,executors:[actor.id]}))
+}
+const accessOptions=['Общий','ДСП']
+const deliveryOptions=['e-mail','Почта','Заказное письмо','Нарочно','Курьер','VipNet','Факс','СЭВ','МЭДО']
 const types=ref([...new Set([base.group,'Входящие документы',...groups.filter(g=>g.startsWith('Входящие'))])])
 const dialog=ref<'send'|'leave'|'journal'|'resolution'|'extend'>()
 const error=ref('')
@@ -254,11 +259,16 @@ function saveResolution() {
           <button v-if="!original && connected && base.group && base.date && (!loaded || reservedFor!==numberSeries())" class="action" @click="refreshNumber">Обновить номер</button>
         </p>
         <fieldset :disabled="!writable">
+          <div class="flags">
+            <label><input type="checkbox" v-model="data.electronicOriginal">Оригинал в эл. виде</label>
+            <label><input type="checkbox" v-model="data.urgent">Срочно</label>
+            <label title="Получатели видят только свои поручения и себя в списке получателей"><input type="checkbox" v-model="data.personalAccess">Персон. доступ</label>
+          </div>
           <div class="grid registration">
             <label>Рег. №<input :value="base.id" :title="base.id" readonly placeholder="Автоматически"></label>
             <label>От<input v-model="base.date" @change="refreshNumber" type="date" aria-label="Дата регистрации"></label>
             <label>Экз. №<input v-model="data.copy"></label>
-            <label>Доступ<select v-model="data.access" aria-label="Доступ" title="Общий — участники видят получателей и поручения. Ограниченный — только свои. Закрытый — дополнительно запрещает расширение рассылки.">
+            <label>Доступ<select v-model="data.access" aria-label="Доступ" title="Общий — участники видят получателей и поручения. ДСП — получатель видит только свои поручения и себя в списке получателей.">
               <option v-if="!accessOptions.includes(data.access)">{{data.access}}</option>
               <option v-for="name in accessOptions" :key="name">{{name}}</option>
             </select></label>
@@ -404,6 +414,9 @@ label { display:flex; flex-direction:column; gap:.2rem; color:var(--blue); min-w
 label :is(input,textarea,select) { width:100%; min-width:0; border:1px solid #b3bcc6; padding:.28rem .4rem; background:white; color:#252d37 }
 label :disabled { opacity:1; background:var(--subtle); color:#252d37 }
 label :disabled::placeholder { color:transparent }
+.flags { display:flex; flex-wrap:wrap; gap:.45rem 1rem }
+.flags label { flex-direction:row; align-items:center; gap:.35rem }
+.flags input { width:1rem; height:1rem; margin:0 }
 textarea { resize:vertical }
 .heading,.inline { display:flex; align-items:center; justify-content:space-between; gap:.4rem }
 .inline label { flex:1 }

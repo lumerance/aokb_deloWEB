@@ -14,7 +14,7 @@ export type Section = keyof typeof sections
 export const statuses: Record<Section, string[]> = {
   incoming: ['Все', 'На ознакомление', 'Ознакомлен', 'Отправленные', 'Без отправки'],
   inbox: ['Все', 'Новые', 'Срок истекает', 'Просрочено'],
-  review: ['Все', 'Новые', 'Просрочено', 'Мои решения'],
+  review: ['Ждут моего решения', 'Новые', 'Просрочено', 'Мои решения'],
   projects: ['Все', 'Новые', 'Черновик', 'Требует доработки', 'Согласован'],
 }
 export const groups = [
@@ -119,6 +119,7 @@ export function matches(row: DocumentRow, status: string, section?: string) {
   if (review && status === 'Новые') return !review.viewed
   if (review && status === 'Просрочено') return Date.parse(review.due_at) <= now.value
   switch (status) {
+    case 'Ждут моего решения':
     case 'Все': return true
     case 'Новые': return unread(row)
     case 'Просрочено': return !!row.due && row.due < dateAt() && !row.status.startsWith('Выполнено')

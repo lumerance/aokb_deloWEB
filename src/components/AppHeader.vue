@@ -9,6 +9,9 @@ import { ref } from 'vue'
 defineProps<{ page: string }>()
 defineEmits<{ open: [dialog: 'incoming' | 'project' | 'settings' | 'exit']; document: [row:DocumentRow] }>()
 
+function shortName(name = '') {
+  return name.trim().split(/\s+/).slice(0,2).join(' ')
+}
 const links = [
   ['archive','Архив'], ['calendar', 'Календарь'], ['reports', 'Отчеты'],
 ]
@@ -47,10 +50,10 @@ function search() {
       </form>
     </div>
     <div class="account">
-      <span v-if="online" class="user" :title="me?.full_name">{{ me?.full_name }}</span>
+      <span v-if="online" class="user" :title="me?.full_name">{{ shortName(me?.full_name) }}</span>
       <select v-else class="user" aria-label="Демонстрационный пользователь" :value="me?.id"
               @change="me = accounts.find(u => u.id === ($event.target as HTMLSelectElement).value)">
-        <option v-for="u in activeUsers" :key="u.id" :value="u.id">{{ u.full_name }}</option>
+        <option v-for="u in activeUsers" :key="u.id" :value="u.id">{{ shortName(u.full_name) }}</option>
       </select>
       <Reminders @open="$emit('document',$event)" />
       <DropMenu label="Настройки" class="settings">
@@ -91,7 +94,8 @@ header {
 .brand small { display: block; margin-top: -.58rem; text-align: right; font-size: .8rem; color: #435562 }
 .account, .menu, nav, form { display: flex; align-items: center }
 .account { border-left: 1px solid #dfe3e8; padding: 0 .9rem; gap: .3rem; height:100% }
-.user { width: 9.5rem; border: 0; background: transparent; text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+.user { font-size: .94rem; max-width: clamp(12rem, 19vw, 23rem); border: 0; background: transparent; overflow-wrap: anywhere; line-height: 1.15 }
+select.user { width: 13rem }
 .account :deep(.choices) { left:auto; right:0 }
 .settings svg { width: 1.65rem; height: 1.65rem; display: block }
 .account button:hover { color: black }
