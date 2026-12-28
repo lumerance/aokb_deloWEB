@@ -49,14 +49,13 @@ npm run test:server
 
 ## Запуск фронтенда в Docker
 
-В корне репозитория выполните команды для Docker Compose v2. Первая команда освобождает порт 8080, если ранее запускали проверку сети из папки `nginx-test`.
+В корне репозитория запустите демоверсию на свободном порте 8080.
 
 ```sh
-docker compose -f nginx-test/compose.yaml down
 docker compose -f compose.frontend.yaml up -d --build
 ```
 
-Откройте http://localhost:8080. Docker собирает Vue с Node.js 24 и запускает Nginx со статическими файлами. После обновления кода повторите вторую команду. Для просмотра журнала выполните `docker compose -f compose.frontend.yaml logs -f frontend`, для остановки — `docker compose -f compose.frontend.yaml down`.
+Откройте http://localhost:8080. Docker собирает Vue с Node.js 24 и запускает Nginx со статическими файлами. После обновления кода повторите команду запуска. Для просмотра журнала выполните `docker compose -f compose.frontend.yaml logs -f frontend`, для остановки — `docker compose -f compose.frontend.yaml down`.
 
 По умолчанию используется деморежим. В файле `.env` рядом с `compose.yaml` можно задать `FRONTEND_PORT=8081` и при наличии сервера указать `VITE_API_BASE_URL` с полным адресом API, доступным браузерам пользователей. После изменения адреса пересоберите образ. Сервер API должен разрешать запросы с адреса фронтенда (CORS). Файл `.env.local` используется при локальном запуске Vite и исключён из сборки Docker.
 
