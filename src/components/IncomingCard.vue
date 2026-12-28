@@ -275,26 +275,26 @@ function saveResolution() {
             <label>План<input v-model="base.due" type="date"></label>
             <label>Факт<input v-model="data.fact" type="date"></label>
           </div>
-          <div class="grid two">
+          <div class="grid identity">
             <label>Группа<select :disabled="!!original" v-model="base.group" @change="refreshNumber"><option v-for="name in types" :key="name">{{name}}</option></select></label>
+            <label>Вид документа<input v-model.trim="data.documentType" list="incoming-types" maxlength="150" placeholder="Выберите вид"></label>
+            <datalist id="incoming-types"><option>Приказ</option><option>Постановление</option><option>Уведомление</option><option>Письмо</option><option>Распоряжение</option></datalist>
             <label>Название<input v-model="base.subject" placeholder="Из содержания или имени файла"></label>
           </div>
           <div class="heading">Корреспонденты ({{data.correspondents.length}})
             <button v-if="writable" @click="data.correspondents.push(correspondent())"><Plus/>Добавить</button>
           </div>
-          <div v-for="(c,i) in data.correspondents" :key="i" class="entry">
+          <div v-for="(c,i) in data.correspondents" :key="i" class="entry sender">
             <div class="inline">
               <label>Корреспондент<input v-model="c.name" placeholder="Организация или ФИО"></label>
               <button v-if="writable && data.correspondents.length>1" :aria-label="'Удалить корреспондента '+(i+1)" @click="data.correspondents.splice(i,1)"><X/></button>
             </div>
-            <div class="grid three">
-              <label>Исх. №<input v-model="c.outgoingNumber"></label>
-              <label>Дата<input v-model="c.date" type="date" aria-label="Дата исходящего"></label>
-              <label>Подписал<input v-model="c.signedBy"></label>
-            </div>
+            <label>Исх. №<input v-model="c.outgoingNumber"></label>
+            <label>Дата<input v-model="c.date" type="date" aria-label="Дата исходящего"></label>
+            <label>Подписал<input v-model="c.signedBy"></label>
             <label>Примечание корреспондента<input v-model="c.note"></label>
           </div>
-          <div class="grid three">
+          <div class="grid delivery">
             <label>Состав<input v-model="data.composition"></label>
             <label>Доставка<select v-model="data.delivery" aria-label="Доставка">
               <option value="">Не указана</option>
@@ -302,17 +302,13 @@ function saveResolution() {
               <option v-for="name in deliveryOptions" :key="name">{{name}}</option>
             </select></label>
             <label>Почт. №<input v-model="data.postalNumber"></label>
+            <label>Исполнитель документа<input v-model.trim="data.executor" maxlength="500" placeholder="ФИО и контакты"></label>
           </div>
-          <div class="grid two">
-            <label>Вид документа<input v-model.trim="data.documentType" list="incoming-types" maxlength="150" placeholder="Выберите или введите вид"></label>
-            <datalist id="incoming-types"><option>Приказ</option><option>Постановление</option><option>Уведомление</option><option>Письмо</option><option>Распоряжение</option></datalist>
-            <label>Исполнитель документа<input v-model.trim="data.executor" maxlength="500" placeholder="ФИО и контакты из исходного документа"></label>
-          </div>
-          <p v-if="writable" class="hint">Исполнитель и подписавший указаны для справки. Уведомление получит каждый сотрудник из поля «Кому».</p>
+          <p v-if="writable" class="hint">Уведомления получат только сотрудники из поля «Кому».</p>
           <ReviewerFields v-if="writable" v-model="data.recipients" label="Кому · на ознакомление" search-label="Найти получателя" :limit="0"/>
           <p v-else class="people">Кому · {{data.recipients.map(userName).join(', ') || 'Не указано'}}</p>
           <label>Содержание<textarea v-model="data.content" rows="3"></textarea></label>
-          <div class="grid two">
+          <div class="grid details">
             <label>Рубрики<input v-model="data.rubrics" placeholder="Через запятую"></label>
             <label v-if="data.links">Ранее указанные связки<input v-model="data.links"></label>
             <label>Сопроводительный документ<input v-model="data.covering" placeholder="Письмо № 45 от 12.03.2026" title="Номер и дата письма, с которым поступил основной документ"></label>
@@ -404,14 +400,30 @@ function saveResolution() {
 .toolbar button:hover,.send { background:var(--selection) }
 .toolbar span { margin:auto 1rem auto auto; color:#516379 }
 button { display:flex; align-items:center; gap:.3rem; justify-content:center }
-.fields { display:flex; flex-direction:column; gap:.58rem; overflow:auto; padding:.7rem 1rem 1.2rem; scrollbar-width:thin }
-.hint { color:#53606e; font-size:.9em; margin-bottom:.6rem }
+.fields { display:flex; flex-direction:column; gap:.45em; overflow:auto; padding:.6em .85em 1em; font-size:clamp(10px,1rem,14px); container-type:inline-size; scrollbar-width:thin }
+.hint { color:#53606e; font-size:.93em }
 fieldset { flex:none; min-width:0; padding:0; margin:0; border:0 }
-.grid,.entry,fieldset,.popup { display:grid; gap:.58rem }
-.registration,.three { grid-template-columns:repeat(3,minmax(0,1fr)) }
-.two { grid-template-columns:repeat(2,minmax(0,1fr)) }
-label { display:flex; flex-direction:column; gap:.2rem; color:var(--blue); min-width:0 }
-label :is(input,textarea,select) { width:100%; min-width:0; border:1px solid #b3bcc6; padding:.28rem .4rem; background:white; color:#252d37 }
+.popup { display:grid; gap:.58rem }
+.grid,.entry,fieldset { display:grid; gap:.42em .55em }
+.registration { grid-template-columns:minmax(6.7em,1fr) 8.6em 3.6em 5.6em 8.6em 8.6em }
+.identity { grid-template-columns:15em 11em minmax(0,1fr) }
+.sender { grid-template-columns:minmax(0,1fr) 9em 8.6em }
+.sender > label:last-child { grid-column:span 2 }
+.delivery { grid-template-columns:5em 12em 10em minmax(0,1fr) }
+.details { grid-template-columns:1fr 1.4fr 1.2fr }
+.three { grid-template-columns:repeat(3,8.6em) }
+@container (width < 44.5em) {
+  .registration { grid-template-columns:1fr 9em 9em }
+  .registration > label:nth-child(3) { max-width:5em }
+  .delivery { grid-template-columns:5em 12em 1fr }
+  .delivery > label:last-child { grid-column:1/-1 }
+}
+@container (width < 39em) {
+  .identity,.details { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .identity > label:last-child { grid-column:1/-1 }
+}
+label { display:flex; flex-direction:column; gap:.15em; color:var(--blue); min-width:0 }
+label :is(input,textarea,select) { width:100%; min-width:0; border:1px solid #b3bcc6; padding:.25em .4em; background:white; color:#252d37 }
 label :disabled { opacity:1; background:var(--subtle); color:#252d37 }
 label :disabled::placeholder { color:transparent }
 .flags { display:flex; flex-wrap:wrap; gap:.45rem 1rem }
@@ -420,9 +432,9 @@ label :disabled::placeholder { color:transparent }
 textarea { resize:vertical }
 .heading,.inline { display:flex; align-items:center; justify-content:space-between; gap:.4rem }
 .inline label { flex:1 }
-.heading { color:var(--blue); font-weight:bold; padding:.45rem 0; border-bottom:1px solid var(--line) }
+.heading { color:var(--blue); font-weight:bold; padding:.22em 0; border-bottom:1px solid var(--line) }
 .heading svg,.inline svg { width:1.15rem; height:1.15rem }
-.entry { padding:.65rem; background:var(--subtle); border-radius:var(--radius) }
+.entry { padding:.45em .55em; background:var(--subtle); border-radius:var(--radius) }
 .entry :disabled { background:var(--paper) }
 .popup { width:min(45rem,85vw); padding:1.25rem; gap:1rem; line-height:1.45 }
 p,.popup { overflow-wrap:anywhere; white-space:pre-line }
