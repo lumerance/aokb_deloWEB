@@ -514,3 +514,15 @@ test('быстрый поиск принимает клик у верхнего 
   await expect(input).toHaveCSS('outline-style','none')
   await expect(form).not.toHaveCSS('box-shadow','none')
 })
+
+test('календарь выделяет только сегодняшнюю дату и возвращается к ней', async ({page}) => {
+  await page.getByText('Календарь',{exact:true}).click()
+  const today = page.locator('.month [aria-current="date"]')
+  const date = await page.evaluate(() => new Date().toLocaleDateString('sv-SE'))
+  await expect(today.locator('time')).toHaveAttribute('datetime',date)
+  await expect(today).not.toHaveCSS('box-shadow','none')
+  await page.getByLabel('Следующий месяц').click()
+  await expect(today).toHaveCount(0)
+  await page.getByRole('button',{name:'Сегодня'}).click()
+  await expect(today).toBeVisible()
+})
