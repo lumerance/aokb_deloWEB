@@ -73,29 +73,14 @@ def parse_form(media, raw):
     return data or {}, files
 
 
-class Handler(BaseHTTPRequestHandler):
-    timeout = 45
-
-    def log_message(self, *args):
-        pass  # Do not log search queries or document paths.
-
-    def reply(self, status, content, media='application/json; charset=utf-8', immutable=False):
-        if not isinstance(content, bytes):
-            content = dump(content).encode()
-        self.send_response(status)
-        self.send_header('Content-Type', media)
-        self.send_header('Content-Length', str(len(content)))
-        self.send_header('Cache-Control', 'public, max-age=31536000, immutable' if immutable else 'no-store')
-        self.send_header('Content-Security-Policy', CSP)
-        self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
-        self.send_header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-        self.send_header('X-Content-Type-Options', 'nosniff')
-        self.send_header('Referrer-Policy', 'no-referrer')
-        self.send_header('X-Frame-Options', 'DENY')
-        if media == 'application/octet-stream':
-            self.send_header('Content-Disposition', 'attachment')
-        self.end_headers()
-        self.wfile.write(content)
+class ApiCall:
+    def __init__(self, database, subscribers, method, headers, stream, address):
+        self.database = database
+        self.subscribers = subscribers
+        self.command = method
+        self.headers = headers
+        self.rfile = stream
+        self.address = address
 
     def body(self):
         media = self.headers.get('Content-Type', '')
@@ -121,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         token = header[7:] if header.startswith('Bearer ') else ''
         method = self.command
         signing_in = path == ['auth', 'login'] and method == 'POST'
-        with closing(connect(self.server.database)) as db, db:
+        with closing(connect(self.database)) as db, db:
             if not signing_in:
                 authenticated(db, token)
             else:
@@ -129,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             body, files = self.body()
             db.execute('BEGIN' if method == 'GET' else 'BEGIN IMMEDIATE')
             if signing_in:
-                return login(db, body, self.client_address[0])
+                return login(db, body, self.address)
             actor = authenticated(db, token)
             self.actor_id = actor['id']
             if path[0] in ('documents', 'incoming'):
@@ -140,6 +125,57 @@ class Handler(BaseHTTPRequestHandler):
                 return documents(db, actor, method, path, body, query, files)
             return directory(db, actor, token, method, path, body, query)
 
+    def run(self, path, query):
+        form = self.headers.get('Content-Type', '').split(';')[0] == 'multipart/form-data'
+        if form:
+            upload = (len(path) == 3 and path[0] == 'documents' and path[-1] in ('incoming', 'attachments'))
+            check(self.command == 'POST' and (path == ['incoming'] or upload), 'Вложения не ожидаются', 415)
+            check(UPLOAD_SLOTS.acquire(blocking=False), 'Сервер занят загрузкой файлов. Повторите позже.', 503)
+        try:
+            data = self.api(path, query)
+        finally:
+            if form:
+                UPLOAD_SLOTS.release()
+        if self.command == 'POST':
+            if path == ['auth', 'logout']:
+                self.subscribers.recheck(token=self.headers['Authorization'][7:])
+            elif path == ['auth', 'password']:
+                self.subscribers.recheck(user_id=self.actor_id)
+            elif path[:2] == ['admin', 'users'] and path[3:] == ['password']:
+                self.subscribers.recheck(user_id=path[2])
+        directory_changed = path[:2] == ['admin', 'users'] and len(path) <= 3
+        documents_changed = path[0] in ('documents', 'incoming') and path[:2] != ['incoming', 'number']
+        if self.command != 'GET' and (documents_changed or directory_changed):
+            self.subscribers.publish(data, self.headers['Authorization'][7:],
+                                     self.headers.get('X-Delo-Tab'), directory_changed,
+                                     version_change=path[2:] == ['actions'])
+        return data
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 45
+
+    def log_message(self, *args):
+        pass  # Do not log search queries or document paths.
+
+    def reply(self, status, content, media='application/json; charset=utf-8', immutable=False):
+        if not isinstance(content, bytes):
+            content = dump(content).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', media)
+        self.send_header('Content-Length', str(len(content)))
+        self.send_header('Cache-Control', 'public, max-age=31536000, immutable' if immutable else 'no-store')
+        self.send_header('Content-Security-Policy', CSP)
+        self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+        self.send_header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('X-Frame-Options', 'DENY')
+        if media == 'application/octet-stream':
+            self.send_header('Content-Disposition', 'attachment')
+        self.end_headers()
+        self.wfile.write(content)
+
     def dispatch(self):
         try:
             url = urlsplit(self.path)
@@ -147,29 +183,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.server.subscribers.serve(self)
             if url.path.startswith('/api/v1/'):
                 path = [unquote(k) for k in url.path[8:].split('/')]
-                form = self.headers.get('Content-Type', '').split(';')[0] == 'multipart/form-data'
-                if form:
-                    upload = (len(path) == 3 and path[0] == 'documents' and path[-1] in ('incoming', 'attachments'))
-                    check(self.command == 'POST' and (path == ['incoming'] or upload), 'Вложения не ожидаются', 415)
-                    check(UPLOAD_SLOTS.acquire(blocking=False), 'Сервер занят загрузкой файлов. Повторите позже.', 503)
-                try:
-                    data = self.api(path, dict(parse_qsl(url.query, max_num_fields=40)))
-                finally:
-                    if form:
-                        UPLOAD_SLOTS.release()
-                if self.command == 'POST':
-                    if path == ['auth', 'logout']:
-                        self.server.subscribers.recheck(token=self.headers['Authorization'][7:])
-                    elif path == ['auth', 'password']:
-                        self.server.subscribers.recheck(user_id=self.actor_id)
-                    elif path[:2] == ['admin', 'users'] and path[3:] == ['password']:
-                        self.server.subscribers.recheck(user_id=path[2])
-                directory_changed = path[:2] == ['admin', 'users'] and len(path) <= 3
-                documents_changed = path[0] in ('documents', 'incoming') and path[:2] != ['incoming', 'number']
-                if self.command != 'GET' and (documents_changed or directory_changed):
-                    self.server.subscribers.publish(data, self.headers['Authorization'][7:],
-                                                    self.headers.get('X-Delo-Tab'), directory_changed,
-                                                    version_change=path[2:] == ['actions'])
+                call = ApiCall(self.server.database, self.server.subscribers, self.command,
+                               self.headers, self.rfile, self.client_address[0])
+                data = call.run(path, dict(parse_qsl(url.query, max_num_fields=40)))
                 if isinstance(data, bytes):
                     return self.reply(200, data, 'application/octet-stream')
                 return self.reply(200, data)

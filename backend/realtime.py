@@ -37,16 +37,7 @@ class Subscribers:
                     self._notify(wake, b'changed')
 
     def publish(self, result, token, tab, directory=False, version_change=False):
-        # Only a single, scoped change may carry an opaque ID. Never send a batch of IDs.
-        docs = result.get('documents', [result])
-        users = set()
-        for doc in docs:
-            if 'initiator_id' not in doc:
-                continue
-            users.add(doc['initiator_id'])
-            users.update(d['userId'] for d in doc.get('incoming', {}).get('deliveries', []))
-            if version_change or doc.get('status') != 'Черновик':
-                users.update(s['user_id'] for s in (doc.get('workflow') or {}).get('steps', []))
+        docs, users = recipients(result, version_change)
         source = (digest(token), tab)
         with self.lock:
             for wake, (user, session) in self.listeners.items():
@@ -129,3 +120,17 @@ class Subscribers:
                 with self.lock:
                     self.listeners.pop(wake, None)
                     self.pending.pop(wake, None)
+
+
+def recipients(result, version_change):
+    # Only a single, scoped change may carry an opaque ID. Never send a batch of IDs.
+    docs = result.get('documents', [result])
+    users = set()
+    for doc in docs:
+        if 'initiator_id' not in doc:
+            continue
+        users.add(doc['initiator_id'])
+        users.update(d['userId'] for d in doc.get('incoming', {}).get('deliveries', []))
+        if version_change or doc.get('status') != 'Черновик':
+            users.update(s['user_id'] for s in (doc.get('workflow') or {}).get('steps', []))
+    return docs, users

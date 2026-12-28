@@ -10,3 +10,6 @@
 
 !backend/requirements.txt
 !backend/*.sql
+!backend/requirements-services.txt
+!gateway.conf
+!scripts/gateway-tls.sh

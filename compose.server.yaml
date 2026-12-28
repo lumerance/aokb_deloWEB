@@ -2,7 +2,7 @@ services:
   credentials:
     build:
       context: .
-      target: server
+      target: runtime
     user: "0:0"
     command: ["python3", "-B", "backend/bootstrap_secrets.py"]
     network_mode: none
@@ -47,10 +47,57 @@ services:
     mem_limit: 1g
     pids_limit: 128
     restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks: [broker]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  websocket:
+    build:
+      context: .
+      target: services
+    command: ["python3", "-B", "-m", "uvicorn", "socket_service:app", "--app-dir", "backend", "--host", "0.0.0.0", "--port", "8081", "--no-access-log", "--forwarded-allow-ips", "*", "--ws", "websockets-sansio", "--ws-max-size", "512", "--ws-ping-interval", "25"]
+    environment:
+      DELO_REDIS_URL: redis://redis:6379
+      DELO_API_URL: http://server:8080
+    networks: [default, broker]
+    depends_on:
+      redis:
+        condition: service_healthy
+      server:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health/ready',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  nginx:
+    build:
+      context: .
+      target: gateway
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
+      - "127.0.0.1:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - tls:/etc/delo-tls
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
   server:
     build:
       context: .
-      target: server
+      target: services
+    networks: [default, broker]
     depends_on:
       db:
         condition: service_healthy
@@ -58,14 +105,13 @@ services:
         condition: service_started
     environment:
       DELO_DB: postgres
+      DELO_REDIS_URL: redis://redis:6379
       PGHOST: db
       PGUSER: delo_app
       PGDATABASE: delo
       DELO_PG_PASSWORD_FILE: /app-private/db_app
       DELO_INITIAL_PASSWORD_FILE: /app-private/initial-admin
       DELO_PREVIEW_SOCKET: /ipc/preview.sock
-    ports:
-      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
     volumes:
       - app-private:/app-private
       - ipc:/ipc:ro
@@ -74,10 +120,14 @@ services:
     security_opt: [no-new-privileges:true]
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready',timeout=3)"]
-      interval: 30s
+      interval: 5s
       timeout: 5s
     restart: unless-stopped
+networks:
+  broker:
+    internal: true
 volumes:
+  tls:
   pg-data:
   app-private:
   db-private:

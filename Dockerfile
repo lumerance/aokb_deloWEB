@@ -17,17 +17,33 @@ ENV HOME=/tmp
 USER 10001:10001
 CMD ["python3", "-B", "/worker/preview.py"]
 
-FROM python:3.12-slim AS server
+FROM python:3.12-slim AS runtime
 WORKDIR /app
 COPY backend/requirements.txt backend/requirements.txt
 RUN python -m pip install --no-cache-dir -r backend/requirements.txt
-COPY --from=server-build /app/dist-server/ dist-server/
 COPY backend/*.py backend/
 COPY backend/*.sql backend/
-RUN mkdir data /ipc && chown 10001:10001 /ipc && chmod -R a+rX dist-server backend && chown 10001:10001 data
+RUN mkdir data /ipc && chown 10001:10001 /ipc && chmod -R a+rX backend && chown 10001:10001 data
 USER 10001:10001
 EXPOSE 8080
+FROM runtime AS server
+COPY --from=server-build --chmod=755 /app/dist-server/ dist-server/
 CMD ["python3", "-B", "backend/server.py", "--host", "0.0.0.0"]
+
+FROM runtime AS services
+USER root
+COPY backend/requirements-services.txt backend/
+RUN python -m pip install --no-cache-dir -r backend/requirements-services.txt
+USER 10001:10001
+CMD ["python3", "-B", "-m", "uvicorn", "api_service:app", "--app-dir", "backend", "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--forwarded-allow-ips", "*"]
+
+FROM nginx:alpine AS gateway
+RUN apk add --no-cache openssl && mkdir /etc/delo-tls
+COPY gateway.conf /etc/nginx/conf.d/default.conf
+COPY scripts/gateway-tls.sh /docker-entrypoint.d/15-delo-tls.sh
+COPY --from=server-build /app/dist-server/ /srv/frontend/
+RUN chmod -R a+rX /srv/frontend && chmod +x /docker-entrypoint.d/15-delo-tls.sh
+EXPOSE 80 443
 
 FROM source AS build
 ARG VITE_API_BASE_URL=""
