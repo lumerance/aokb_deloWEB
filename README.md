@@ -12,7 +12,7 @@
 
 ## Запуск сайта и API вместе
 
-В Docker Compose Nginx раздаёт frontend и направляет REST-запросы в FastAPI (`server`), а соединения WSS в отдельный процесс FastAPI (`websocket`). Уведомления между ними идут через Redis. PostgreSQL хранит документы и решения. [Схема, HTTPS и проверка сервисов](docs/services.md).
+В Docker Compose Nginx и FastAPI запущены вместе в `server`. Nginx раздаёт frontend и направляет REST-запросы в FastAPI, а соединения WSS в отдельный процесс FastAPI (`websocket`). Уведомления между ними идут через Redis. PostgreSQL хранит документы и решения. [Схема, HTTPS и проверка сервисов](docs/services.md).
 
 На **новом сервере** с Docker Compose 2.24.4+ выполните в корне репозитория
 

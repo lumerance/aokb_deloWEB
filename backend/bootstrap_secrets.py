@@ -32,3 +32,10 @@ if __name__ == '__main__':
     copy.chmod(0o400)
     os.chown(copy, 999, 999)
     os.chown('/app-private', 10001, 10001)
+
+    # Older standalone nginx containers created the local TLS files as root.
+    tls = Path('/etc/delo-tls')
+    os.chown(tls, 10001, 10001)
+    for name in ('privkey.pem', 'fullchain.pem'):
+        if (tls/name).exists():
+            os.chown(tls/name, 10001, 10001, follow_symlinks=False)

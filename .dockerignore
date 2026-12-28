@@ -13,3 +13,4 @@
 !backend/requirements-services.txt
 !gateway.conf
 !scripts/gateway-tls.sh
+!scripts/start-server.sh

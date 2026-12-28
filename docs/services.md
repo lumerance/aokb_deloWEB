@@ -10,13 +10,14 @@ curl -fsS http://127.0.0.1:8080/health/ready
 
 | Сервис | Задача |
 | --- | --- |
-| nginx | Статика Vue, HTTPS, проксирование REST и WebSocket |
-| server | FastAPI и Uvicorn, REST API, права и запись в PostgreSQL |
+| server | Nginx (Vue, HTTPS, WSS) и FastAPI с Uvicorn (REST API, права и запись в PostgreSQL) |
 | websocket | FastAPI и Uvicorn, асинхронные соединения, подписка на Redis |
 | redis | Эфемерные уведомления Pub/Sub в изолированной сети broker |
 | db | PostgreSQL 16, постоянное хранение |
 | converter | LibreOffice с отключённой сетью |
 | credentials | Однократная подготовка паролей, штатное завершение с кодом 0 |
+
+При обновлении с отдельного nginx сначала выполните в папке проекта `docker compose stop nginx` до git pull. После обновления выполните `docker compose up -d --build --remove-orphans`, если в этом проекте нет других нужных устаревших сервисов. Не удаляйте тома. Nginx и API запускаются под UID 10001, внешний TLS-ключ и каталог сертификатов должны быть доступны ему для чтения. При выходе одного процесса завершается и второй, затем Docker перезапускает server. Порт API 8000 доступен только внутри server. WebSocket остаётся в отдельном контейнере.
 
 При локальном запуске доступны http://localhost:8080 и https://localhost:8443. Для второго Nginx создаёт самоподписанный сертификат localhost на 90 дней в томе tls. Браузер не доверяет ему автоматически. Используйте тестовые данные. Файлы сертификата и ключа не коммитьте.
 
@@ -30,7 +31,7 @@ export DELO_TLS_DIR=/etc/delo/tls
 docker compose -f compose.server.yaml -f compose.tls.yaml up -d --build
 ```
 
-Этот вариант публикует только 443 на выбранном интерфейсе. Ограничьте входящие подключения доверенной сетью. Сохраняйте те же параметры Compose при обновлениях. После замены сертификата проверьте конфигурацию и перечитайте её командами `docker compose exec nginx nginx -t` и `docker compose exec nginx nginx -s reload`.
+Этот вариант публикует только 443 на выбранном интерфейсе. Ограничьте входящие подключения доверенной сетью. Сохраняйте те же параметры Compose при обновлениях. После замены сертификата проверьте конфигурацию и перечитайте её командами `docker compose exec server nginx -e stderr -t` и `docker compose exec server nginx -e stderr -s reload`.
 
 ## Работа и восстановление
 
@@ -38,6 +39,6 @@ docker compose -f compose.server.yaml -f compose.tls.yaml up -d --build
 
 После фиксации транзакции server публикует уведомление. Подписка на канал одна на процесс websocket. Изменения в очереди одного клиента объединяются. При потере связи браузер повторяет подключение и временно опрашивает API. При восстановлении подписки запрашивается полная синхронизация. Pub/Sub не хранит пропущенные события, поэтому дополнительно предусмотрена сверка раз в две минуты. Отказ Redis не отменяет сохранённый документ. Сеанс проверяется при доставке и в периоды простоя примерно каждые 25 секунд.
 
-Для диагностики используйте `docker compose logs --tail=80 server websocket redis nginx`. Для проверки откройте два разных профиля браузера, отправьте документ, подтвердите ознакомление и проверьте журнал регистратора. На тестовой установке выполните `docker compose restart websocket` и повторите отправку без обновления страниц. Для проверки брокера на Linux установите redis-server и зависимости из backend/requirements.txt и backend/requirements-services.txt, затем запустите `python3 backend/check_broker.py`. Тест использует собственный Redis на временном Unix-сокете.
+Для диагностики используйте `docker compose logs --tail=80 server websocket redis`. Для проверки откройте два разных профиля браузера, отправьте документ, подтвердите ознакомление и проверьте журнал регистратора. На тестовой установке выполните `docker compose restart websocket` и повторите отправку без обновления страниц. Для проверки брокера на Linux установите redis-server и зависимости из backend/requirements.txt и backend/requirements-services.txt, затем запустите `python3 backend/check_broker.py`. Тест использует собственный Redis на временном Unix-сокете.
 
 Команда npm run serve, архив без Docker и compose.local.yaml сохраняют автономный сервер Python со встроенным WebSocket. Для разделённых сервисов используйте стандартную сборку Docker Compose из репозитория.

@@ -109,6 +109,19 @@ jobs:
         env:
           DELO_TEST_COMPOSE: '1'
         run: npm run test:server -- --timeout=240000
+      - name: Verify combined container recovers after nginx exits
+        run: |
+          id=$(docker compose ps -q server)
+          before=$(docker inspect -f '{{.RestartCount}}' "$id")
+          docker compose exec -T server nginx -e stderr -s stop
+          for i in {1..30}; do
+            if [ "$(docker inspect -f '{{.RestartCount}}' "$id")" -gt "$before" ] &&
+               curl -fsS http://127.0.0.1:8080/health/ready; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
       - if: failure()
         run: docker compose ps -a
       - if: always()

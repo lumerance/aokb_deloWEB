@@ -37,13 +37,17 @@ RUN python -m pip install --no-cache-dir -r backend/requirements-services.txt
 USER 10001:10001
 CMD ["python3", "-B", "-m", "uvicorn", "api_service:app", "--app-dir", "backend", "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--forwarded-allow-ips", "*"]
 
-FROM nginx:alpine AS gateway
-RUN apk add --no-cache openssl && mkdir /etc/delo-tls
-COPY gateway.conf /etc/nginx/conf.d/default.conf
-COPY scripts/gateway-tls.sh /docker-entrypoint.d/15-delo-tls.sh
+FROM services AS combined
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends nginx openssl && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /etc/delo-tls
+COPY --chmod=644 gateway.conf /etc/nginx/nginx.conf
+COPY --chmod=755 scripts/gateway-tls.sh scripts/start-server.sh /app/
 COPY --from=server-build /app/dist-server/ /srv/frontend/
-RUN chmod -R a+rX /srv/frontend && chmod +x /docker-entrypoint.d/15-delo-tls.sh
-EXPOSE 80 443
+RUN chmod -R a+rX /srv/frontend
+USER 10001:10001
+EXPOSE 8443
+CMD ["/app/start-server.sh"]
 
 FROM source AS build
 ARG VITE_API_BASE_URL=""

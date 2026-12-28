@@ -1,7 +1,7 @@
 # Use with compose.server.yaml and a trusted certificate for the server DNS name.
 services:
-  nginx:
+  server:
     ports: !override
-      - "${DELO_BIND_IP:?Set the LAN address of the server}:443:443"
-    volumes: !override
+      - "${DELO_BIND_IP:?Set the LAN address of the server}:443:8443"
+    volumes:
       - "${DELO_TLS_DIR:?Set the absolute certificate directory}:/etc/delo-tls:ro"

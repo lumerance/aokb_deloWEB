@@ -30,7 +30,7 @@ services:
       PGDATABASE: delo
       DELO_PG_PASSWORD_FILE: /run/secrets/db_app
     secrets: [db_app]
-    volumes: !override
+    volumes:
       - ipc:/ipc:ro
       - app-private:/app-private
 volumes:
