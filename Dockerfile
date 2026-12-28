@@ -41,7 +41,7 @@ FROM services AS combined
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends nginx openssl && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /etc/delo-tls
-COPY --chmod=644 gateway.conf /etc/nginx/nginx.conf
+COPY --chmod=644 nginx.conf /etc/nginx/nginx.conf
 COPY --chmod=755 scripts/gateway-tls.sh scripts/start-server.sh /app/
 COPY --from=server-build /app/dist-server/ /srv/frontend/
 RUN chmod -R a+rX /srv/frontend
@@ -54,7 +54,7 @@ ARG VITE_API_BASE_URL=""
 RUN npm run build
 
 FROM nginx:alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.frontend.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist/ /srv/frontend/
 RUN chmod -R a+rX /srv/frontend && nginx -t
 EXPOSE 80

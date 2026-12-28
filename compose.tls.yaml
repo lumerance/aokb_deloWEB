@@ -1,6 +1,8 @@
 # Use with compose.server.yaml and a trusted certificate for the server DNS name.
 services:
   server:
+    tmpfs: !override
+      - /tmp:size=256m,mode=1777
     ports: !override
       - "${DELO_BIND_IP:?Set the LAN address of the server}:443:8443"
     volumes:

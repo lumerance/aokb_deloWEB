@@ -37,13 +37,6 @@ def bootstrap():
     secret = os.environ.pop('DELO_ADMIN_PASSWORD', None)
     if secret:
         return secret
-    if os.getenv('DELO_INITIAL_PASSWORD_FILE'):
-        import secrets
-        path = Path(os.environ['DELO_INITIAL_PASSWORD_FILE'])
-        if not path.exists():
-            with path.open('x') as out:
-                out.write(secrets.token_urlsafe(24)+'\n')
-        return path.read_text().strip()
     if not sys.stdin.isatty():
         raise SystemExit('При первом запуске задайте DELO_ADMIN_PASSWORD (от 12 символов).')
     while True:

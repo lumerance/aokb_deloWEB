@@ -17,14 +17,14 @@
 На **новом сервере** с Docker Compose 2.24.4+ выполните в корне репозитория
 
 ```bash
-docker compose up -d --build
-docker compose ps -a
-docker compose exec server cat /app-private/initial-admin
+bash scripts/init-env.sh
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-Дождитесь состояния healthy у server. Сервис credentials должен завершиться с кодом 0. Откройте http://localhost:8080, войдите как admin с выведенным паролем и сразу смените его. Удалите устаревший файл командой `docker compose exec server unlink /app-private/initial-admin`. Повторный запуск сохраняет базу и действующие пароли. Порт приложения привязан к 127.0.0.1, порт PostgreSQL наружу не публикуется. Не используйте down -v. Тома pg-data, db-private и app-private нужно сохранять вместе. Защищайте их как конфиденциальные данные.
+Откройте http://localhost:8080. Первый вход — `admin` с паролем `DELO_ADMIN_PASSWORD` из локального `.env`. Сразу смените пароль в профиле. Изменение значения в файле не сбрасывает пароль существующей учётной записи. Сохраните `.env` с правами 600 и защищайте резервные копии базы. Доступ к Docker позволяет читать переменные контейнеров. Не публикуйте вывод `docker compose config` с паролями, для проверки используйте `docker compose config -q`.
 
-**При обновлении с SQLite сначала выполните [перенос](docs/postgres.md)**. Для прежней PostgreSQL с файлами паролей в ~/.delo-secrets продолжайте использовать оба файла Compose, как описано в инструкции. Для прежнего режима SQLite используйте `docker compose -f compose.local.yaml up -d --build`.
+**При обновлении с именованных томов PostgreSQL или SQLite сначала выполните [перенос](docs/postgres.md)**. Основная сборка хранит базу в `./data/postgres`, использует `./data/ipc` для сокета LibreOffice и Redis 8 для уведомлений. Для автономной SQLite сохранён прежний `compose.local.yaml`.
 
 Без Docker настройте PostgreSQL по инструкции выше, установите зависимости Python из backend/requirements.txt, выполните `npm ci`, `npm run build:server`, затем `npm run serve`. Для запуска с LibreOffice используйте `bash scripts/start-office.sh`. Вариант с SQLite запускается через `DELO_DB=sqlite npm run serve`.
 

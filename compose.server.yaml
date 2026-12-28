@@ -1,30 +1,18 @@
 services:
-  credentials:
-    build:
-      context: .
-      target: runtime
-    user: "0:0"
-    command: ["python3", "-B", "backend/bootstrap_secrets.py"]
-    network_mode: none
-    read_only: true
-    volumes:
-      - db-private:/db-private
-      - tls:/etc/delo-tls
-      - app-private:/app-private
   db:
     image: postgres:16-bookworm
     restart: unless-stopped
-    depends_on:
-      credentials:
-        condition: service_completed_successfully
     environment:
       POSTGRES_DB: delo
-      POSTGRES_PASSWORD_FILE: /db-private/db_admin
-      DELO_INIT_PASSWORD_FILE: /db-private/db_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run bash scripts/init-env.sh}
+      APP_PASSWORD: ${DELO_DB_PASSWORD:?Set DELO_DB_PASSWORD in .env}
       POSTGRES_INITDB_ARGS: --encoding=UTF8
     volumes:
-      - pg-data:/var/lib/postgresql/data
-      - db-private:/db-private:ro
+      - type: bind
+        source: ./data/postgres
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
       - ./scripts/init-postgres.sh:/docker-entrypoint-initdb.d/10-delo.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d delo"]
@@ -39,7 +27,7 @@ services:
       DELO_PREVIEW_SOCKET: /ipc/preview.sock
     network_mode: none
     volumes:
-      - ipc:/ipc
+      - ./data/ipc:/ipc
     read_only: true
     tmpfs:
       - /tmp:size=512m,mode=1777
@@ -49,8 +37,9 @@ services:
     pids_limit: 128
     restart: unless-stopped
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
+    tmpfs: [/data]
     networks: [broker]
     restart: unless-stopped
     healthcheck:
@@ -88,6 +77,7 @@ services:
     init: true
     tmpfs:
       - /tmp:size=256m,mode=1777
+      - /etc/delo-tls:uid=10001,gid=10001,mode=0700,size=1m
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
       - "127.0.0.1:${HTTPS_PORT:-8443}:8443"
@@ -103,13 +93,11 @@ services:
       PGHOST: db
       PGUSER: delo_app
       PGDATABASE: delo
-      DELO_PG_PASSWORD_FILE: /app-private/db_app
-      DELO_INITIAL_PASSWORD_FILE: /app-private/initial-admin
+      PGPASSWORD: ${DELO_DB_PASSWORD:?Set DELO_DB_PASSWORD in .env}
+      DELO_ADMIN_PASSWORD: ${DELO_ADMIN_PASSWORD:?Set DELO_ADMIN_PASSWORD in .env}
       DELO_PREVIEW_SOCKET: /ipc/preview.sock
     volumes:
-      - app-private:/app-private
-      - ipc:/ipc:ro
-      - tls:/etc/delo-tls
+      - ./data/ipc:/ipc:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -121,9 +109,3 @@ services:
 networks:
   broker:
     internal: true
-volumes:
-  tls:
-  pg-data:
-  app-private:
-  db-private:
-  ipc:

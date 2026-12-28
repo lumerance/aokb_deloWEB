@@ -1,6 +1,5 @@
 #!/bin/bash
 set -eu
-export APP_PASSWORD="$(cat "${DELO_INIT_PASSWORD_FILE:-/run/secrets/db_app}")"
 test -n "$APP_PASSWORD"
 psql -v ON_ERROR_STOP=1 --username postgres --dbname delo <<'SQL'
 \getenv pass APP_PASSWORD

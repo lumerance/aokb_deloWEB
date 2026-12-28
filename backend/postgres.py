@@ -1,5 +1,4 @@
 """PostgreSQL adapter for the application's parameterized SQL statements."""
-import os
 import sqlite3
 from pathlib import Path
 
@@ -22,10 +21,7 @@ def rows(cursor):
 
 class Database:
     def __init__(self):
-        options = {}
-        if os.getenv('DELO_PG_PASSWORD_FILE'):
-            options['password'] = Path(os.environ['DELO_PG_PASSWORD_FILE']).read_text().rstrip('\r\n')
-        self.conn = psycopg.connect(connect_timeout=8, autocommit=True, row_factory=rows, **options)
+        self.conn = psycopg.connect(connect_timeout=8, autocommit=True, row_factory=rows)
 
     def __enter__(self):
         return self
