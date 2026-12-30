@@ -3,6 +3,7 @@ import {admin, asList, me, online, request, accounts, persist, type Account} fro
 
 export const categories = ['Входящие','Исходящие','Внутренние','Письма граждан']
 export interface Group {
+  purpose:'documents'|'projects'
   name:string
   kind:string
   prefix:string
@@ -12,36 +13,40 @@ export interface Group {
   register_allowed?:boolean
 }
 export function emptyGroup():Group {
-  return {name:'',kind:'Внутренние',prefix:'',number_format:'{prefix}-{counter}/{year}',active:true,requires_signature:false}
+  return {purpose:'projects',name:'',kind:'Внутренние',prefix:'',number_format:'{prefix}-{counter}/{year}',active:true,requires_signature:false}
 }
+export const defaultDocument = {...emptyGroup(),purpose:'documents' as const,kind:'Входящие',name:'Входящие документы',prefix:'В',number_format:'{prefix}-{counter}'}
 const key='delo-aokb.demo.groups.v1'
 function initial() {
   try {
     const saved=JSON.parse(localStorage.getItem(key) || 'null')
-    if (Array.isArray(saved)) return saved as Group[]
+    if (Array.isArray(saved)) {
+      if (!saved.some(g=>g.purpose || g.kind==='Входящие' || g.name===defaultDocument.name)) saved.push(defaultDocument)
+      return saved.map(g=>({...g,purpose:g.purpose ?? (g.kind==='Входящие'?'documents':'projects')})) as Group[]
+    }
   } catch { /* Optional demo storage. */ }
-  return [{...emptyGroup(),name:'Заявки',prefix:'П',number_format:'{prefix}-{counter}'}]
+  return [defaultDocument,{...emptyGroup(),name:'Заявки',prefix:'П',number_format:'{prefix}-{counter}'}]
 }
 const local = ref<Group[]>(online ? [] : initial())
 export const catalogWarning = ref('')
 function checkAdmin() {
   if (!admin.value) throw Error('Недостаточно прав')
 }
-export async function listGroups(manage=false):Promise<Group[]> {
+export async function listGroups(manage=false,purpose:Group['purpose']='projects'):Promise<Group[]> {
   if (manage) checkAdmin()
   const actor = me.value
   let groups = local.value
   if (online) {
-    const data=await request(manage ? '/admin/groups' : '/catalog?purpose=projects')
+    const data=await request(manage ? '/admin/groups' : '/catalog?purpose='+purpose)
     if (me.value !== actor) return []
     groups=asList(data,'groups').map(g=>{
-      if (typeof g==='string' && !manage) return {...emptyGroup(),name:g}
+      if (typeof g==='string' && !manage) return {...emptyGroup(),purpose,name:g}
       if (!g?.name || (manage && (!g.prefix || !g.kind || typeof g.active!=='boolean')))
         throw Error('Сервер вернул неполные данные типа документа')
-      return {...emptyGroup(),...g}
+      return {...emptyGroup(),purpose:g.kind==='Входящие'?'documents':'projects',...g}
     })
   }
-  return manage ? groups : groups.filter(g=>g.active && g.register_allowed!==false &&
+  return manage ? groups : groups.filter(g=>g.purpose===purpose && g.active && g.register_allowed!==false &&
     (online || !actor?.allowedGroups || actor.allowedGroups.includes(g.name)))
 }
 export async function saveGroup(input:Group,original:string) {
@@ -49,7 +54,7 @@ export async function saveGroup(input:Group,original:string) {
   const {name,kind,prefix,number_format,active,requires_signature}=input
   if (!name || !categories.includes(kind) || !/^[\p{L}\p{N}_-]{1,10}$/u.test(prefix) || !number_format.includes('{counter}'))
     throw Error('Проверьте название, префикс и формат номера.')
-  const body={name,kind,prefix,number_format,active,requires_signature}
+  const body={purpose:input.purpose,name,kind,prefix,number_format,active,requires_signature}
   if (online) {
     await request('/admin/groups'+(original ? '/'+encodeURIComponent(original) : ''),original?'PATCH':'POST',body)
     return

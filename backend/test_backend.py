@@ -41,6 +41,21 @@ class BackendTest(unittest.TestCase):
             self.call(*args, **kwargs)
         self.assertEqual(failure.exception.status, status)
 
+    def test_group_purpose(self):
+        group = dict(name='Приказы', kind='Внутренние', purpose='documents',
+                     number_format='{prefix}-{counter}/{year}', prefix='ПК')
+        with self.db:
+            directory(self.db, self.admin, '', 'POST', ['admin','groups'], group, {})
+        for purpose in ('projects', 'documents'):
+            result = directory(self.db, self.clerk, '', 'GET', ['catalog'], {}, dict(purpose=purpose))
+            self.assertEqual('Приказы' in [g['name'] for g in result['groups']], purpose=='documents')
+        body = dict(group='Приказы', date=self.date, subject='Приказ', send=False,
+                    incoming=dict(recipients=[], correspondents=[], instructions=[]))
+        self.denied(403, self.clerk, 'POST', 'documents', body)
+        doc = self.call(self.clerk, 'POST', 'incoming', body)
+        self.assertEqual(doc['kind'], 'Внутренние')
+        self.assertEqual(doc['number'], 'ПК-1/'+self.date[:4])
+
     def test_rounds(self):
         people = [self.first, self.second, self.pending]
         reviewers = [dict(user_id=p['id']) for p in people]

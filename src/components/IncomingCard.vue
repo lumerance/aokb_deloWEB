@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, toRaw } from 'vue'
 import { Plus, X, History } from '@lucide/vue'
-import { allDocuments, dateAt, groups, type DocumentRow } from '../documents'
+import { allDocuments, dateAt, type DocumentRow } from '../documents'
 import { ApiError, activeUsers, canCreateProject, errorText, me, connected, request, online, userName } from '../users'
 import { linkKey, acknowledge, correspondent, distribute, incomingStatus, instruction, unread, type Incoming } from '../incoming'
 import { recordEvent } from '../audit'
@@ -13,13 +13,16 @@ import Modal from './Modal.vue'
 import DocumentLinks from './DocumentLinks.vue'
 import ReviewerFields from './ReviewerFields.vue'
 
-const props=defineProps<{row?:DocumentRow; ancestors?:string[]}>()
+import type { Group } from '../catalog'
+const props=defineProps<{selection?:{group:Group;date:string};row?:DocumentRow; ancestors?:string[]}>()
 const linked=ref<DocumentRow>()
 const linkQuery=ref('')
 const path=computed(()=>[...(props.ancestors ?? []),...(props.row ? [linkKey(props.row)] : [])])
 const emit=defineEmits<{close:[]; saved:[row:DocumentRow]}>()
 const actor=me.value!
 const original=props.row
+const kind=original?.kind ?? props.selection?.group.kind ?? 'Входящие'
+const cardTitle=kind==='Входящие' ? 'Входящий документ' : kind==='Исходящие' ? 'Исходящий документ' : kind==='Внутренние' ? 'Внутренний документ' : 'Письмо гражданина'
 const owner=computed(()=>canCreateProject.value && me.value===actor && (!original || original.assignee_id===actor.id))
 const sent=computed(()=>!!original?.incoming?.deliveries.length)
 const editing=ref(!original)
@@ -27,8 +30,8 @@ const writable=computed(()=>owner.value && editing.value && !sent.value)
 const files=shallowRef([...(original?.files ?? [])])
 let fileList=files.value
 const base=reactive({
-  id:original?.id ?? (online ? '' : nextNumber()), date:original?.date ?? dateAt(), due:original?.due ?? '',
-  subject:original?.subject ?? '',group:original?.group ?? 'Входящие документы'
+  id:original?.id ?? (online ? '' : nextNumber(props.selection?.date ?? dateAt())), date:original?.date ?? props.selection?.date ?? dateAt(), due:original?.due ?? '',
+  subject:original?.subject ?? '',group:original?.group ?? props.selection?.group.name ?? 'Входящие документы'
 })
 const data=reactive<Incoming>(original?.incoming ? structuredClone(toRaw(original.incoming)) : {
   executor:'', references:[], copy:'1', access:'Общий', fact:'', composition:'',delivery:'',postalNumber:'',
@@ -44,7 +47,6 @@ if (!online && original && original.assignee_id!==actor.id && (data.personalAcce
 }
 const accessOptions=['Общий','ДСП']
 const deliveryOptions=['e-mail','Почта','Заказное письмо','Нарочно','Курьер','VipNet','Факс','СЭВ','МЭДО']
-const types=ref([...new Set([base.group,'Входящие документы',...groups.filter(g=>g.startsWith('Входящие'))])])
 const dialog=ref<'send'|'leave'|'journal'|'resolution'|'extend'>()
 const error=ref('')
 const fields=ref<HTMLElement>()
@@ -67,6 +69,7 @@ async function reserveNumber() {
   reservedFor=numberSeries()
 }
 async function refreshNumber() {
+  if (!online && !original && base.date) base.id=nextNumber(base.date)
   if (original || !connected.value || busy.value || !base.date || !base.group) return
   if (reservedFor===numberSeries() && !error.value) return
   busy.value=true
@@ -97,13 +100,7 @@ onMounted(async()=>{
       files.value=fresh.files
       fileList=files.value
     }
-    if (owner.value && !sent.value) {
-      const result=await request('/catalog?purpose=documents')
-      types.value=result.groups.map((g:{name:string})=>g.name)
-      if (!original) base.group=types.value[0] ?? ''
-      if (!types.value.length) throw Error('Нет доступных типов входящих документов')
-      if (!original) await reserveNumber()
-    }
+    if (!original) await reserveNumber()
     initial=values()
     loaded.value=true
   } catch(e) { error.value=errorText(e) }
@@ -123,11 +120,13 @@ function close() {
   if (dirty.value) dialog.value='leave'
   else emit('close')
 }
-function nextNumber() {
-  let n=1
+function nextNumber(date:string) {
+  const group=props.selection?.group
+  const template=(group?.number_format ?? '{prefix}-{counter}').replaceAll('{prefix}',group?.prefix ?? 'В').replaceAll('{year}',date.slice(0,4))
   const used=new Set(allDocuments.value.map(r=>r.id))
-  while (used.has('В-'+n)) n++
-  return 'В-'+n
+  let n=1
+  while (used.has(template.replaceAll('{counter}',String(n)))) n++
+  return template.replaceAll('{counter}',String(n))
 }
 const subject=computed(()=>base.subject.trim() || data.content.trim().split('\n')[0].slice(0,200) || files.value[0]?.name || '')
 function validate(send:boolean) {
@@ -196,7 +195,7 @@ async function persist(send:boolean) {
       return
     }
     const row:DocumentRow={
-      ...base, id:base.id || nextNumber(),subject:subject.value, section:'inbox', kind:'Входящие',
+      ...base, id:base.id || nextNumber(base.date),subject:subject.value, section:'inbox', kind,
       sender:data.correspondents.map(c=>c.name.trim()).filter(Boolean).join(', '),
       restricted:true, assignee_id:actor.id, author:actor.full_name, unread:false,
       status:'Зарегистрирован',resolution:data.instructions.map(t=>t.text).filter(Boolean).join('\n'),
@@ -233,7 +232,7 @@ function saveResolution() {
 </script>
 
 <template>
-  <Modal badge="В" :title="'Входящий документ'+(original ? ' № '+original.id : '')" @close="close">
+  <Modal :badge="kind[0]" :title="cardTitle+(original ? ' № '+original.id : '')" @close="close">
     <div class="incoming" :inert="busy">
       <div class="toolbar">
         <template v-if="writable">
@@ -276,7 +275,7 @@ function saveResolution() {
             <label>Факт<input v-model="data.fact" type="date"></label>
           </div>
           <div class="grid identity">
-            <label>Группа<select :disabled="!!original" v-model="base.group" @change="refreshNumber"><option v-for="name in types" :key="name">{{name}}</option></select></label>
+            <label>Группа<input readonly :value="base.group" :title="base.group"></label>
             <label>Вид документа<input v-model.trim="data.documentType" list="incoming-types" maxlength="150" placeholder="Выберите вид"></label>
             <datalist id="incoming-types"><option>Приказ</option><option>Постановление</option><option>Уведомление</option><option>Письмо</option><option>Распоряжение</option></datalist>
             <label>Название<input v-model="base.subject" placeholder="Из содержания или имени файла"></label>
@@ -339,7 +338,7 @@ function saveResolution() {
           </article>
         </fieldset>
       </div>
-      <Attachments type="Входящий документ" :files="files" :readonly="!writable" @change="files=$event"/>
+      <Attachments :type="cardTitle" :files="files" :readonly="!writable" @change="files=$event"/>
     </div>
     <Modal v-if="dialog==='send' || dialog==='extend'" :title="dialog==='extend'?'Добавить получателей':'Отправка на ознакомление'" @close="dialog=undefined; error=''">
       <div class="popup" :inert="busy">

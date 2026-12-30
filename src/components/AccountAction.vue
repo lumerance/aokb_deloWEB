@@ -80,12 +80,12 @@ async function submit() {
         <p v-if="online && !connected">API позволяет изменить только роль и активность. Профиль открыт для чтения.</p>
       </template>
       <template v-else-if="action==='permissions'">
-        <p>Типы документов, доступные сотруднику для регистрации. Для создания проектов нужна роль администратора или делопроизводителя.</p>
+        <p>Группы документов, доступные сотруднику для регистрации. Для создания проектов нужна роль администратора или делопроизводителя.</p>
         <p v-if="busy">Загрузка…</p>
         <div class="rights">
           <label v-for="name in names" :key="name"><input type="checkbox" v-model="selected" :value="name" :disabled="busy"> {{name}}</label>
         </div>
-        <p v-if="ready && !selected.length">Ни один тип не разрешён.</p>
+        <p v-if="ready && !selected.length">Ни одна группа не разрешена.</p>
       </template>
       <p v-else-if="action==='block'">{{user.active?'Заблокировать доступ сотрудника? Его решения останутся в истории.':'Восстановить доступ сотрудника?'}}</p>
       <template v-else-if="action==='remove'">

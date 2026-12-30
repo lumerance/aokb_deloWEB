@@ -33,8 +33,8 @@ function search() {
     <div class="menu">
       <nav>
         <DropMenu label="Регистрация" hover>
-          <button :disabled="!canCreateProject" @click="$emit('open', 'project')">Проект документа</button>
-          <button v-if="canCreateProject" @click="$emit('open', 'incoming')">Входящий документ</button>
+          <button :disabled="!canCreateProject" @click="$emit('open', 'project')">Регистрация проекта</button>
+          <button v-if="canCreateProject" @click="$emit('open', 'incoming')">Регистрация документа</button>
           <a href="#/mine">Мои документы</a>
         </DropMenu>
         <a v-for="[key, label] in links" :key="key" :href="'#/' + key"
@@ -61,7 +61,7 @@ function search() {
         <button @click="$emit('open','settings')">Настройка главной страницы</button>
         <a href="#/users">Пользователи</a>
         <template v-if="admin">
-          <a href="#/types">Типы документов</a>
+          <a href="#/types">Группы документов</a>
           <a href="#/audit">Журнал действий</a>
           <a href="#/activity">Посещения и загрузки</a>
         </template>

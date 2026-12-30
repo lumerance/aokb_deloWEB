@@ -127,7 +127,7 @@ export function matches(row: DocumentRow, status: string, section?: string) {
   }
 }
 export function inSection(row: DocumentRow, section: string) {
-  if (section === 'incoming') return row.section==='inbox' && row.kind==='Входящие'
+  if (section === 'incoming') return row.section==='inbox' && (!!row.incoming || row.kind==='Входящие')
   if (section === 'inbox' && row.incoming)
     return row.incoming.instructions.some(task=>task.executors.includes(me.value?.id ?? ''))
   if (section === 'review' && row.flow) return Boolean(myStep(row))

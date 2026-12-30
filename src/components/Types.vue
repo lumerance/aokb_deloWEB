@@ -9,6 +9,7 @@ const formats=['{prefix}-{counter}/{year}','{prefix}-{counter}','{prefix}/{count
 function example(pattern:string,prefix:string) {
   return pattern.replaceAll('{prefix}',prefix || 'В').replaceAll('{counter}','123').replaceAll('{year}',String(new Date().getFullYear()))
 }
+const purpose=ref<Group['purpose']>('documents')
 const types=ref<Group[]>([])
 const original=ref('')
 const form=ref<Group>()
@@ -25,7 +26,7 @@ async function refresh() {
 onMounted(refresh)
 function edit(group?:Group) {
   original.value=group?.name ?? ''
-  form.value=group ? {...group} : emptyGroup()
+  form.value=group ? {...group} : {...emptyGroup(),purpose:purpose.value,kind:purpose.value==='documents'?'Входящие':'Внутренние'}
   error.value=''
 }
 async function submit() {
@@ -48,24 +49,28 @@ async function submit() {
 </script>
 <template>
   <main class="workspace panel">
-    <h2>Типы документов</h2>
+    <h2>Группы документов</h2>
     <div class="actions">
-      <input v-model="filter" type="search" class="control" placeholder="Название или префикс" aria-label="Поиск типов">
+      <button v-for="tab in (['documents','projects'] as const)" :key="tab" class="action"
+        :class="{active:purpose===tab}" :aria-pressed="purpose===tab" @click="purpose=tab; filter=''">
+        {{tab==='documents'?'Документы':'Проекты'}}
+      </button>
+      <input v-model="filter" type="search" class="control" placeholder="Название или префикс" aria-label="Поиск групп">
       <button class="action" :disabled="busy" @click="refresh">Обновить</button>
-      <button class="action" :disabled="busy" @click="edit()">Добавить тип</button>
+      <button class="action" :disabled="busy" @click="edit()">Добавить группу</button>
     </div>
     <p v-if="!online">Демонстрационный справочник хранится в браузере. {{catalogWarning}}</p>
     <p v-if="error && !form" role="alert">{{error}}</p>
     <table>
       <thead><tr><th>Название</th><th>Вид</th><th>Префикс</th><th>Пример номера</th><th>Статус</th><th>Действие</th></tr></thead>
-      <tbody><tr v-for="g in types.filter(t=>(t.name+' '+t.prefix).toLowerCase().includes(filter.trim().toLowerCase()))" :key="g.name">
+      <tbody><tr v-for="g in types.filter(t=>t.purpose===purpose && (t.name+' '+t.prefix).toLowerCase().includes(filter.trim().toLowerCase()))" :key="g.name">
         <td>{{g.name}}</td><td>{{g.kind}}</td><td>{{g.prefix}}</td><td>{{example(g.number_format,g.prefix)}}</td>
         <td>{{g.active?'Активен':'Отключён'}}</td>
         <td><button class="action" :disabled="busy" @click="edit(g)">Изменить</button></td>
       </tr></tbody>
     </table>
     <p v-if="busy">Загрузка…</p>
-    <Modal v-if="form" :title="original?'Изменить тип':'Добавить тип'" @close="!busy && (form=undefined); error=''">
+    <Modal v-if="form" :title="original?'Изменить группу':'Добавить группу'" @close="!busy && (form=undefined); error=''">
       <form @submit.prevent="submit">
         <label class="field">Название<input v-model.trim="form.name" maxlength="150" required autofocus></label>
         <label class="field">Вид<select v-model="form.kind"><option v-for="k in categories" :key="k">{{k}}</option></select></label>
@@ -76,7 +81,7 @@ async function submit() {
         </select></label>
         <label class="field">Статус<select v-model="form.active"><option :value="true">Активен</option><option :value="false">Отключён</option></select></label>
         <p>Выберите образец. Вместо 123 система подставит очередной номер. {{form.number_format.includes('{year}') ? 'С началом нового года нумерация начнётся заново.' : 'Нумерация продолжится и в следующем году.'}}</p>
-        <p>Отключение исключает тип из новых проектов. Существующие карточки сохраняют свой тип.</p>
+        <p>Отключённую группу нельзя выбрать при регистрации. В сохранённых карточках она останется.</p>
         <p v-if="error" role="alert">{{error}}</p>
         <div class="actions">
           <button type="button" class="action" :disabled="busy" @click="form=undefined; error=''">Отмена</button>

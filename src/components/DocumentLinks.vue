@@ -7,7 +7,7 @@ import { linkKey, type Incoming } from '../incoming'
 const props=defineProps<{card:Incoming; row?:DocumentRow; path:string[]; writable:boolean}>()
 defineEmits<{open:[row:DocumentRow]}>()
 const query=defineModel<string>('query',{required:true})
-const available=computed(()=>documents.value.filter(r=>r.kind==='Входящие' &&
+const available=computed(()=>documents.value.filter(r=>(r.incoming || r.kind==='Входящие') &&
   (!r.incoming || r.incoming.deliveries.length) && (!props.row || linkKey(r)!==linkKey(props.row))))
 const byId=computed(()=>new Map(available.value.map(r=>[linkKey(r),r])))
 const links=computed(()=>props.card.references ?? [])

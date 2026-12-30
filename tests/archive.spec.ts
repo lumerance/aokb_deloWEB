@@ -7,7 +7,7 @@ async function settings(page:Page,name:string) {
 }
 async function create(page:Page) {
   await page.getByText('Регистрация',{exact:true}).click()
-  await page.getByText('Проект документа',{exact:true}).click()
+  await page.getByText('Регистрация проекта',{exact:true}).click()
 }
 test.beforeEach(async({page})=>{
   await page.goto('/')
@@ -51,8 +51,9 @@ test('архив, сортировка, фильтры, границы пери�
   await expect(main.locator('tbody')).not.toContainText('Скрытая заявка')
 })
 test('типы, права на регистрацию и сохранение старого названия',async({page})=>{
-  await settings(page,'Типы документов')
-  await page.getByText('Добавить тип').click()
+  await settings(page,'Группы документов')
+  await page.getByRole('button',{name:'Проекты',exact:true}).click()
+  await page.getByText('Добавить группу').click()
   const dialog=page.locator('dialog')
   await dialog.getByLabel('Название').fill('Приказ по отделению')
   await dialog.getByLabel('Префикс').fill('ПР')
@@ -74,7 +75,8 @@ test('типы, права на регистрацию и сохранение �
   await expect(dialog.getByLabel('Тип документа').locator('option')).toHaveText(['Заявки'])
   await page.keyboard.press('Escape')
   await actor.selectOption('1')
-  await settings(page,'Типы документов')
+  await settings(page,'Группы документов')
+  await page.getByRole('button',{name:'Проекты',exact:true}).click()
   await page.locator('tr',{hasText:'Приказ по отделению'}).getByText('Изменить').click()
   await dialog.getByLabel('Название').fill('Приказ отделения')
   await dialog.getByLabel('Статус').selectOption({label:'Отключён'})

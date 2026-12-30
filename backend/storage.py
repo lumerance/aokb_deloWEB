@@ -215,7 +215,10 @@ def permits(actor, group):
 
 
 def catalogue(db):
-    return [json.loads(row[0]) for row in db.execute('SELECT data FROM groups ORDER BY rowid')]
+    groups = [json.loads(row[0]) for row in db.execute('SELECT data FROM groups ORDER BY rowid')]
+    for group in groups:
+        group.setdefault('purpose', 'documents' if group['kind'] == 'Входящие' else 'projects')
+    return groups
 
 
 def directory(db, actor, token, method, path, body, query):
@@ -244,7 +247,7 @@ def directory(db, actor, token, method, path, body, query):
                     total=db.execute('SELECT COUNT(*) FROM users').fetchone()[0])
     if path == ['catalog'] and method == 'GET':
         incoming = query.get('purpose') == 'documents'
-        return {'groups':[g for g in catalogue(db) if permits(actor,g) and (g['kind']=='Входящие') == incoming]}
+        return {'groups':[g for g in catalogue(db) if permits(actor,g) and (g['purpose']=='documents') == incoming]}
     allowed(actor['role']=='admin' and path[0]=='admin')
     if path == ['admin','audit'] and method == 'GET':
         offset, limit = int(query.get('offset',0)), int(query.get('limit',100))
@@ -259,6 +262,8 @@ def directory(db, actor, token, method, path, body, query):
         group = {k:field(body,k,n,True) for k,n in [('name',150),('prefix',10),('kind',30),('number_format',100)]}
         check(group['kind'] in ('Входящие','Исходящие','Внутренние','Письма граждан'))
         check(re.fullmatch(r'[\w-]+',group['prefix']) and '{counter}' in group['number_format'])
+        group['purpose'] = body.get('purpose', 'documents' if group['kind']=='Входящие' else 'projects')
+        check(group['purpose'] in ('documents', 'projects'))
         group.update(active=body.get('active',True), requires_signature=False)
         check(isinstance(group['active'],bool))
         name = group['name']
@@ -268,6 +273,7 @@ def directory(db, actor, token, method, path, body, query):
             old=path[2]
             current = next((g for g in catalogue(db) if g['name'] == old), None)
             check(current, 'Тип не найден', 404)
+            check(group['purpose'] == current['purpose'], 'Нельзя изменить назначение группы')
             if name != old or group['kind'] != current['kind']:
                 used = any(json.loads(row[0])['group'] == old for row in db.execute('SELECT data FROM documents'))
                 check(not used, 'Этот тип уже используется. Создайте новый тип с нужными реквизитами.', 409)

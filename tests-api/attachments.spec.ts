@@ -74,7 +74,7 @@ test('API загружает комплект по ревизиям и повт�
   }
   await login()
   await page.getByText('Регистрация',{exact:true}).click()
-  await page.getByText('Проект документа',{exact:true}).click()
+  await page.getByText('Регистрация проекта',{exact:true}).click()
   await page.getByLabel('Название проекта').fill('Заявка на ремонт')
   await page.getByLabel('Найти визирующего').fill('тестовый визирующий')
   await page.getByRole('option',{name:/Тестовый визирующий/}).click()

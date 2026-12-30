@@ -7,6 +7,7 @@ import Dashboard from './components/Dashboard.vue'
 import DocumentCard from './components/DocumentCard.vue'
 import DocumentList from './components/DocumentList.vue'
 import Modal from './components/Modal.vue'
+import DocumentRegistration from './components/DocumentRegistration.vue'
 import IncomingCard from './components/IncomingCard.vue'
 import Registration from './components/Registration.vue'
 import Reports from './components/Reports.vue'
@@ -96,8 +97,8 @@ onUnmounted(() => window.removeEventListener('hashchange', updateRoute))
   </template>
 
   <template v-if="me">
-  <IncomingCard v-if="dialog==='incoming' && canCreateProject" @close="dialog=null" @saved="openCard" />
-  <IncomingCard v-else-if="current && canView(current) && (!online || current.incoming) && current.section==='inbox' && current.kind==='Входящие'"
+  <DocumentRegistration v-if="dialog==='incoming' && canCreateProject" @close="dialog=null" @saved="openCard" />
+  <IncomingCard v-else-if="current && canView(current) && (!online || current.incoming) && current.section==='inbox' && (current.incoming || current.kind==='Входящие')"
     :key="current.id" :row="current" @close="current=undefined" @saved="openCard" />
   <DocumentCard v-else-if="current && canView(current)" :row="current" @close="current = undefined" @update="updateCard" />
   <Registration v-else-if="dialog === 'project' && canCreateProject" @close="dialog = null" @created="created" />

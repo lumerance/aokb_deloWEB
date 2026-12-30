@@ -96,7 +96,7 @@ def listing(db, who, query):
 
 def registration(db, actor, name, incoming):
     group = next((g for g in catalogue(db) if g['name'] == name), None)
-    allowed(group and permits(actor, group) and (group['kind'] == 'Входящие') == incoming)
+    allowed(group and permits(actor, group) and (group['purpose'] == 'documents') == incoming)
     return group
 
 
@@ -203,7 +203,7 @@ def create(db, actor, body, incoming, uploads):
                revision=0, attachments=[], workflow=None)
     db.execute('INSERT INTO documents VALUES (?,?,?,?)', (doc['id'], number, actor['id'], '{}'))
     if incoming:
-        doc.update(section='inbox', kind='Входящие')
+        doc.update(section='inbox', kind=group['kind'])
         return save_incoming(db, doc, actor, body, uploads)
     check(body.get('section') == 'projects' and not uploads)
     doc.update(section='projects', kind='Проекты', sender=actor['full_name'], status='Черновик')

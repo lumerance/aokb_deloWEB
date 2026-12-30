@@ -53,8 +53,8 @@ async function loadTypes() {
     groups.value=await listGroups()
     group.value=groups.value.find(t=>t.name==='Заявки')?.name ?? groups.value[0]?.name ?? ''
     initialGroup.value=group.value
-    if (!group.value) catalogError.value='Нет доступных типов. Уточните права регистрации у администратора.'
-  } catch(e) { catalogError.value='Не удалось загрузить типы документов. '+errorText(e) }
+    if (!group.value) catalogError.value='Нет доступных групп. Уточните права регистрации у администратора.'
+  } catch(e) { catalogError.value='Не удалось загрузить группы проектов. '+errorText(e) }
   finally { catalogBusy.value=false }
 }
 onMounted(loadTypes)
