@@ -38,9 +38,11 @@ export interface Incoming {
   instructions:ReturnType<typeof instruction>[]
   recipients:string[]
   deliveries:Delivery[]
+  recall?:{at:string;actor:string;reason:string}
 }
 
 export function receipt(row:DocumentRow) {
+  if (row.incoming?.recall) return
   return row.incoming?.deliveries.find(d=>d.userId===me.value?.id)
 }
 export function unread(row:DocumentRow) {
@@ -49,6 +51,7 @@ export function unread(row:DocumentRow) {
   return !!delivery && !delivery.readAt
 }
 export function incomingStatus(row:DocumentRow) {
+  if (row.incoming?.recall) return 'Отозван'
   const deliveries=row.incoming?.deliveries
   if (!deliveries?.length) return 'Зарегистрирован'
   if (row.assignee_id!==me.value?.id) return receipt(row)?.readAt ? 'Ознакомлен' : 'На ознакомлении'
@@ -69,7 +72,7 @@ export function acknowledge(row:DocumentRow) {
 // A new mailing may extend the recipient list but never change an acknowledged copy.
 export function distribute(row:DocumentRow, ids:string[]) {
   const data=row.incoming
-  if (online || !data || !canCreateProject.value || row.assignee_id!==me.value?.id)
+  if (online || !data || data.recall || !canCreateProject.value || row.assignee_id!==me.value?.id)
     throw Error('Нет прав на отправку')
   const added=[...new Set(ids)].filter(id=>!data.deliveries.some(d=>d.userId===id))
   if (!added.length) throw Error('Выберите сотрудников для ознакомления')

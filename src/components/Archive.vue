@@ -46,7 +46,9 @@ function matches(r:DocumentRow) {
     (!f.status || statusOf(r) === f.status)
 }
 const result = computed(() => {
-  const rows = (online ? remote.value : documents.value).filter(r=>canView(r) && matches(r))
+  const available = me.value?.delo_backend ? new Set(documents.value.map(r=>r.remoteId)) : undefined
+  const rows = (online ? remote.value : documents.value).filter(r=>
+    (!available || !r.incoming || available.has(r.remoteId)) && canView(r) && matches(r))
   const key = sort.value === 'number' ? 'id' : sort.value
   return online ? rows : rows.sort((a,b)=>(a[key].localeCompare(b[key],'ru',{numeric:true}) ||
     a.id.localeCompare(b.id,'ru',{numeric:true})) * (desc.value ? -1 : 1))

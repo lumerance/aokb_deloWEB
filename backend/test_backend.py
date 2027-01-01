@@ -126,6 +126,33 @@ class BackendTest(unittest.TestCase):
         self.assertTrue(extended['incoming']['deliveries'][0]['readAt'])
         self.assertEqual(len(extended['incoming']['deliveries']), 3)
 
+    def test_recall(self):
+        from realtime import recipients
+        card = dict(correspondents=[], instructions=[], recipients=[self.first['id'],self.second['id']])
+        body = dict(group='Входящие документы', date=self.date, subject='Письмо', incoming=card, send=True)
+        doc = self.call(self.clerk,'POST','incoming',body,files=[('sample.txt',b'file')])
+        path = 'documents/'+doc['id']
+        read = dict(document_ids=[doc['id']],unread=False)
+        self.call(self.first,'POST','documents/read',read)
+        request = dict(revision=1,reason='Неверный адресат')
+        self.denied(403,self.first,'POST',path+'/recall',request)
+        self.denied(422,self.clerk,'POST',path+'/recall',dict(request,reason=' '))
+        self.denied(409,self.clerk,'POST',path+'/recall',dict(request,revision=0))
+        result = self.call(self.clerk,'POST',path+'/recall',request)
+        self.assertEqual(result['status'],'Отозван')
+        self.assertEqual(result['incoming']['recall']['reason'],request['reason'])
+        self.assertTrue(result['incoming']['deliveries'][0]['readAt'])
+        self.assertEqual(self.call(self.clerk,'GET',path),result)
+        file = path+'/attachments/'+doc['attachments'][0]['id']
+        for user in [self.first,self.second]:
+            self.assertIn(user['id'],recipients(result,False)[1])
+            self.assertEqual(self.call(user,'GET','documents')['total'],0)
+            for url in [path,file,file+'/preview']:
+                self.denied(404,user,'GET',url)
+            self.denied(404,user,'POST','documents/read',read)
+        self.denied(409,self.clerk,'POST',path+'/distribute',dict(revision=2,recipients=[self.pending['id']]))
+        self.denied(409,self.clerk,'POST',path+'/recall',dict(request,revision=2))
+
     def test_reserved_numbers(self):
         body = dict(group='Входящие документы', date=self.date, subject='Письмо', send=False,
                     incoming=dict(correspondents=[], instructions=[], recipients=[]))

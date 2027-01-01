@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, toRaw } from 'vue'
+import { computed, watch, onMounted, onUnmounted, reactive, ref, shallowRef, toRaw } from 'vue'
 import { Plus, X, History } from '@lucide/vue'
 import { allDocuments, dateAt, type DocumentRow } from '../documents'
 import { ApiError, activeUsers, canCreateProject, errorText, me, connected, request, online, userName } from '../users'
@@ -24,6 +24,14 @@ const original=props.row
 const kind=original?.kind ?? props.selection?.group.kind ?? 'Входящие'
 const cardTitle=kind==='Входящие' ? 'Входящий документ' : kind==='Исходящие' ? 'Исходящий документ' : kind==='Внутренние' ? 'Внутренний документ' : 'Письмо гражданина'
 const owner=computed(()=>canCreateProject.value && me.value===actor && (!original || original.assignee_id===actor.id))
+const recallInfo=computed(()=>original?.incoming?.recall)
+const reason=ref('')
+// A revoked document disappears from the recipient's synchronized workspace.
+if (original?.remoteId && connected.value && original.incoming && original.assignee_id!==actor.id) {
+  watch(()=>allDocuments.value.some(r=>r.remoteId===original.remoteId), present=>{
+    if (!present) emit('close')
+  })
+}
 const sent=computed(()=>!!original?.incoming?.deliveries.length)
 const editing=ref(!original)
 const writable=computed(()=>owner.value && editing.value && !sent.value)
@@ -47,7 +55,7 @@ if (!online && original && original.assignee_id!==actor.id && (data.personalAcce
 }
 const accessOptions=['Общий','ДСП']
 const deliveryOptions=['e-mail','Почта','Заказное письмо','Нарочно','Курьер','VipNet','Факс','СЭВ','МЭДО']
-const dialog=ref<'send'|'leave'|'journal'|'resolution'|'extend'>()
+const dialog=ref<'send'|'leave'|'journal'|'resolution'|'extend'|'recall'>()
 const error=ref('')
 const fields=ref<HTMLElement>()
 const extra=ref<string[]>([])
@@ -176,6 +184,27 @@ async function saveRemote(send:boolean) {
   dialog.value=send?'journal':undefined
   emit('saved',original ?? local ?? allDocuments.value[0])
 }
+async function recall() {
+  if (!original?.incoming || !owner.value || !sent.value || recallInfo.value || busy.value || !reason.value.trim()) return
+  busy.value=true
+  error.value=''
+  try {
+    if (online) {
+      const result=await request(docUrl(original)+'/recall','POST',{revision:original.revision,reason:reason.value.trim()})
+      const saved=fromServer(result,actor)
+      Object.assign(original,saved,{files:files.value})
+      const local=allDocuments.value.find(r=>r.remoteId===original.remoteId)
+      if (local && local!==original) Object.assign(local,saved)
+    } else {
+      original.incoming.recall={reason:reason.value.trim(),at:new Date().toISOString(),actor:actor.id}
+      original.status='Отозван'
+      recordEvent('recall')
+    }
+    dialog.value=undefined
+    fields.value?.scrollTo(0,0)
+  } catch(e) { error.value=errorText(e) }
+  finally { busy.value=false }
+}
 async function persist(send:boolean) {
   if (busy.value || !loaded.value) return
   error.value=''
@@ -244,13 +273,15 @@ function saveResolution() {
           <button v-if="owner && !sent" @click="editing=true">Изменить реквизиты</button>
           <button v-if="owner && !original.incoming" @click="dialog='resolution'">Ввести резолюцию</button>
           <button v-if="owner && original.incoming && !sent" class="send" @click="editing=true; check()">Отправить на ознакомление</button>
-          <button v-if="owner && sent && data.access!=='Закрытый'" @click="error=''; dialog='extend'">Добавить получателей</button>
+          <button v-if="owner && sent && !recallInfo && data.access!=='Закрытый'" @click="error=''; dialog='extend'">Добавить получателей</button>
+          <button v-if="owner && sent && !recallInfo && (!online || connected)" class="danger" @click="error=''; reason=''; dialog='recall'">Отозвать документ</button>
           <button v-if="unread(original)" class="send" @click="read">Ознакомился</button>
         </template>
         <button v-if="original?.incoming" @click="dialog='journal'"><History :size="16"/>Журнал передачи ({{journal.length}})</button>
         <span>{{original?.incoming ? incomingStatus(original) : original ? original.group : 'Регистрация'}}</span>
       </div>
       <div ref="fields" class="fields">
+        <p v-if="recallInfo" class="recalled">Отозван {{timestamp(recallInfo.at)}} · {{userName(recallInfo.actor)}}<br>{{recallInfo.reason}}</p>
         <p v-if="online && !connected" class="hint">Полная карточка и рассылка требуют расширения API. В этом режиме доступно только заполнение без сохранения.</p>
         <p v-else-if="writable && !online" class="hint">Деморежим · данные хранятся до перезагрузки. Без отправки карточка доступна только регистратору.</p>
         <p v-if="busy" class="hint">Обмен данными с сервером…</p>
@@ -360,6 +391,19 @@ function saveResolution() {
         </div>
       </div>
     </Modal>
+    <Modal v-if="dialog==='recall'" title="Отозвать документ?" @close="!busy && (dialog=undefined, error='')">
+      <form class="popup" @submit.prevent="recall">
+        <b>№ {{original?.id}} · {{subject}}</b>
+        <p>Доступ к документу и файлам потеряют все получатели ({{journal.length}}). Уже ознакомились {{journal.filter(d=>d.readAt).length}}. Скачанные копии останутся у сотрудников.</p>
+        <p>Отзыв необратим. Для повторной отправки потребуется новая регистрация.</p>
+        <label>Причина отзыва<textarea v-model="reason" required maxlength="500" rows="3" autofocus :disabled="busy"></textarea></label>
+        <p role="alert" v-if="error">{{error}}</p>
+        <div class="actions">
+          <button type="button" class="action" :disabled="busy" @click="dialog=undefined; error=''">Отмена</button>
+          <button class="action danger" :disabled="busy || !reason.trim()">Подтвердить отзыв</button>
+        </div>
+      </form>
+    </Modal>
     <Modal v-if="dialog==='journal'" title="Журнал передачи" @close="dialog=undefined">
       <div class="popup">
         <p v-if="!journal.length">Документ ещё не отправлен.</p>
@@ -367,7 +411,7 @@ function saveResolution() {
           <thead><tr><th>Сотрудник</th><th>Отправлено</th><th>Ознакомление</th></tr></thead>
           <tbody><tr v-for="d in journal" :key="d.userId">
             <td>{{userName(d.userId)}}</td><td>{{timestamp(d.sentAt)}}</td>
-            <td>{{d.readAt ? timestamp(d.readAt) : 'Ожидается'}}</td>
+            <td>{{d.readAt ? timestamp(d.readAt) : recallInfo ? 'Отозван до ознакомления' : 'Ожидается'}}</td>
           </tr></tbody>
         </table>
         <div class="actions"><button class="action" @click="dialog=undefined">Закрыть журнал</button></div>
@@ -397,6 +441,8 @@ function saveResolution() {
 .toolbar { grid-column:1/-1; display:flex; background:var(--subtle); border-bottom:1px solid var(--line) }
 .toolbar button { padding:0 .9rem; border-right:1px solid var(--line) }
 .toolbar button:hover,.send { background:var(--selection) }
+.danger { color:#a52a23 }
+.recalled { padding:.6rem; color:#85241d; background:#fff0ed; border-left:3px solid #ae392d }
 .toolbar span { margin:auto 1rem auto auto; color:#516379 }
 button { display:flex; align-items:center; gap:.3rem; justify-content:center }
 .fields { display:flex; flex-direction:column; gap:.45em; overflow:auto; padding:.6em .85em 1em; font-size:clamp(10px,1rem,14px); container-type:inline-size; scrollbar-width:thin }

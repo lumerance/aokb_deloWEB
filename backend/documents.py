@@ -2,7 +2,7 @@
 import json
 import time
 
-from incoming import register, distribute, reference_target
+from incoming import can_open, register, distribute, reference_target
 from storage import index_document, Problem, allowed, array, check, day, dump, field, now, uid, audit, page, catalogue, permits
 from workflow import edit_project, submit, decide, revise
 
@@ -12,6 +12,8 @@ def step_for(doc, who):
 
 
 def receipt(doc, who):
+    if doc['incoming'].get('recall'):
+        return None
     return next((r for r in doc['incoming']['deliveries'] if r['userId'] == who), None)
 
 
@@ -19,7 +21,7 @@ def visible(db, doc, who):
     owner = doc['initiator_id'] == who
     if 'incoming' in doc:
         delivery = receipt(doc, who)
-        if not owner and not delivery:
+        if not can_open(doc, who):
             return
         if not owner:
             card = doc['incoming']
@@ -166,7 +168,7 @@ def attach(db, doc, actor, upload):
 def write(db, doc, actor, action):
     doc['revision'] += 1
     db.execute('UPDATE documents SET data=? WHERE id=?', (dump(doc), doc['id']))
-    if doc['revision'] == 1 or action in ('submit', 'distribute'):
+    if doc['revision'] == 1 or action in ('submit', 'distribute', 'recall'):
         index_document(db, doc)
     if action:
         audit(db, actor, action, doc)
@@ -299,6 +301,14 @@ def documents(db, actor, method, path, body, query, uploads):
         return write(db, doc, actor, 'decision')
     allowed(who == doc['initiator_id'] and actor['role'] in ('admin', 'clerk'))
     if 'incoming' in doc:
+        card = doc['incoming']
+        check(not card.get('recall'), 'Документ уже отозван', 409)
+        if tail == ['recall'] and method == 'POST':
+            check(card['deliveries'], 'Документ ещё не отправлен', 409)
+            card['recall'] = dict(at=now(), actor=who, reason=field(body, 'reason', 500, True))
+            doc['status'] = 'Отозван'
+            # Retain receipts for the audit trail and WebSocket invalidation.
+            return write(db, doc, actor, 'recall')
         if tail == ['incoming'] and method == 'POST':
             return save_incoming(db, doc, actor, body, uploads)
         check(tail == ['distribute'] and method == 'POST' and doc['incoming']['deliveries'])

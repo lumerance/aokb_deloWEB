@@ -12,7 +12,7 @@ export const sections = {
 }
 export type Section = keyof typeof sections
 export const statuses: Record<Section, string[]> = {
-  incoming: ['Все', 'На ознакомление', 'Ознакомлен', 'Отправленные', 'Без отправки'],
+  incoming: ['Все', 'На ознакомление', 'Ознакомлен', 'Отправленные', 'Без отправки', 'Отозванные'],
   inbox: ['Все', 'Новые', 'Срок истекает', 'Просрочено'],
   review: ['Все', 'Новые', 'Просрочено', 'Мои решения'],
   projects: ['Все', 'Новые', 'Черновик', 'Требует доработки', 'Согласован'],
@@ -128,6 +128,7 @@ export function matches(row: DocumentRow, status: string, section?: string) {
 }
 export function inSection(row: DocumentRow, section: string) {
   if (section === 'incoming') return row.section==='inbox' && (!!row.incoming || row.kind==='Входящие')
+  if (section === 'inbox' && row.incoming?.recall) return false
   if (section === 'inbox' && row.incoming)
     return row.incoming.instructions.some(task=>task.executors.includes(me.value?.id ?? ''))
   if (section === 'review' && row.flow) return Boolean(myStep(row))
@@ -142,7 +143,8 @@ export function inFilter(row:DocumentRow, section:string, label:string) {
     switch (label) {
       case 'На ознакомление': return unread(row)
       case 'Ознакомлен': return row.incoming ? !!receipt(row)?.readAt : !unread(row)
-      case 'Отправленные': return mine && !!row.incoming?.deliveries.length
+      case 'Отозванные': return mine && !!row.incoming?.recall
+      case 'Отправленные': return mine && !row.incoming?.recall && !!row.incoming?.deliveries.length
       case 'Без отправки': return mine && !!row.incoming && !row.incoming.deliveries.length
       default: return true
     }

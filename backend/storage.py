@@ -90,7 +90,9 @@ def connect(path):
 def index_document(db, doc):
     # Candidate rows only. The API still checks access to the specific version.
     readers = {doc['initiator_id']}
-    readers.update(d['userId'] for d in doc.get('incoming', {}).get('deliveries', []))
+    card = doc.get('incoming', {})
+    if not card.get('recall'):
+        readers.update(d['userId'] for d in card.get('deliveries', []))
     readers.update(s['user_id'] for s in (doc.get('workflow') or {}).get('steps', []))
     db.execute('DELETE FROM document_readers WHERE doc=?', (doc['id'],))
     db.executemany('INSERT INTO document_readers VALUES (?,?)', [(u, doc['id']) for u in readers])

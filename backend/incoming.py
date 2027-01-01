@@ -6,7 +6,8 @@ from workflow import people
 
 
 def can_open(card, who):
-    return card['initiator_id'] == who or any(r['userId'] == who for r in card['incoming']['deliveries'])
+    return card['initiator_id'] == who or (
+        not card['incoming'].get('recall') and any(r['userId'] == who for r in card['incoming']['deliveries']))
 
 
 def reference_target(db, key, who):
